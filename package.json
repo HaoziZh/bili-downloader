@@ -1,0 +1,20 @@
+{
+  "name": "bili-downloader",
+  "appName": "bili 下载器",
+  "appid": "8001795325325326",
+  "version": "1.0.1",
+  "icon": "icon.png",
+  "quickjs": {
+    "version": "20200705",
+    "bigNum": false
+  },
+  "single-js-bundle": false,
+  "scripts": {
+    "build": "aiot-cli -p",
+    "build:bin": "aiot-cli -q -p",
+    "build:prod": "aiot-cli -c -q -p"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "description": "bilibili 视频下载器（词典笔 miniapp）"
+}

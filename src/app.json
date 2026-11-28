@@ -1,0 +1,10 @@
+{
+  "pages": {
+    "index": "pages/index/index.js",
+    "blank": "pages/blank/blank.js"
+  },
+  "options": {
+    "style": { "lessPaths": ["styles"] },
+    "alias": {}
+  }
+}

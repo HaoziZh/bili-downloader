@@ -1,0 +1,328 @@
+# bili 下载器（词典笔 miniapp）
+
+基于开源项目 **PenBili 3.5.26** 源码改造的网易有道词典笔小程序：保留账号态与 B 站接口层，
+删除播放/直播/字幕/弹幕/互动视频，新增「取流 → 下载 → ffmpeg 本地合并 → 落盘/写索引」下载链路。
+
+- appid：`8001795325325326`
+- 版本：`1.0.1`（生产包 `8001795325325326.1_0_1.amr`，104795 B，`SHA256 4079429E71D4E4BB9AB00A0FBCE168622D7AC2BC8EC0AE83713F9205A2B49426`，`aiot-cli -q -p` 生成的 `.js.bin` 字节码包）
+- 设备：`YoudaoDictionaryPen-070`（RK3562 / 960×266 / 触摸屏 hyn_ts），adb 串号 `ME81900008901070`
+- 布局单位：全部 vw/vh（按 PStore 设计规范，无 px 正文尺寸）
+
+## 目录结构
+
+```
+bili-downloader/
+├── package.json                  # appid / 版本 / 图标 / quickjs 配置
+├── icon.png                      # 应用图标（192×192，粉底白色小电视）
+├── assets/logo.png               # 会被打包器拷入产物根目录
+├── src/
+│   ├── app.js                    # WXEnvironment.deviceWidth → setViewPort
+│   ├── app.json                  # pages: index / blank（必须 ≥2 页，单页包无法被 start 挂载）
+│   ├── base-page.js              # 统一释放 token / timer
+│   ├── assets/                   # 词标、导航图标（PNG，import 后由打包器拷成 images/<hash>.png）
+│   ├── pages/
+│   │   ├── index/index.vue       # 全部界面（单页 + view 状态机）
+│   │   ├── index/index.js
+│   │   └── blank/blank.{js,vue}  # 占位第二页（凑多入口）
+│   └── services/
+│       ├── bili/{client,wbi,playurl,md5,video_meta}.js   # B 站接口层（来自 PenBili）
+│       ├── net.js storage.js imgurl.js input.js          # 基础设施（来自 PenBili）
+│       ├── feed.js               # 推荐 / 热门 / 搜索（视频·作者·图文）
+│       ├── space.js              # 作者信息、粉丝数、投稿
+│       ├── mine.js               # 我的信息、我的投稿、收藏夹、收藏内容
+│       ├── detail.js             # 稿件详情、相关推荐、评论
+│       ├── session.js            # 复用 LoliMedia 的登录 cookie
+│       ├── shell.js              # execShell / 文件读写原语
+│       ├── download.js           # 下载任务内核（取流→curl→ffmpeg→落盘→写索引）
+│       ├── library.js            # 应用自有库 /userdisk/bili_downloader/index.json
+│       └── loli.js               # LoliMedia 索引读写（Python json.dumps 风格）
+```
+
+## 功能对照（用户需求）
+
+| 需求 | 状态 |
+| --- | --- |
+| 左侧三键：视频 / 搜索 / 设置 | ✅ 位图图标（LoliMedia 包内素材提亮加粗），灰圆角底，选中粉底 |
+| 顶部显示栏：logo + 「下载」+ 推荐/热搜 + 刷新 + 头像 | ✅ 下划线式 tab，刷新无底色 |
+| 主页一行视频横向滚动（封面/时长/标题/作者）+ 行尾「刷新更多」 | ✅ `scroll-direction="horizontal"` |
+| 作者页：名称 + 粉丝数 + 投稿（开头作者卡） | ✅ 数据真机验证（fans=33643 / 12 条） |
+| 搜索页：大搜索框 + 视频/作者/图文 | ✅ 数据真机验证（video 20 条、author 20 条） |
+| 个人主页：我的投稿 / 收藏 / 已下载 | ✅ 数据真机验证（投稿 12、收藏夹 28、收藏 20、本库 1） |
+| 详情页：左暗化封面 + 两个下载按钮 + 分P/简介/评论/相关 | ✅ 数据真机验证（pages=4、已下载检测生效） |
+| 删除播放/直播/字幕/弹幕/互动视频 | ✅ 相关模块与页面全部删除 |
+| 下载到 `favorite/bili`（LoliMedia 可识别） | ✅ 真机 36.5MB/1080P 落盘 + 写索引，LoliMedia 未回收该条目 |
+| 下载到 `/userdisk/bili_downloader` | ✅ 真机落盘 + `index.json` |
+| 下载进度条 | ✅ 每 700ms 轮询 `fs.stat`，按 Content-Length 计算 |
+| 下载完成 → 直接跳 LoliMedia 哔哩下载页 | ✅ `miniapp_cli start 8001687764241349 apps_bilis` |
+
+## 取流与下载原理
+
+1. **账号**：直接复用 LoliMedia 已登录的 cookie（`/userdisk/loli/datas/bili_credentials.db`），
+   `/x/web-interface/nav` 校验；不做扫码登录，因此没有登录 UI。未登录时最高 480P。
+2. **取流**：`GET /x/player/wbi/playurl`，参数经 WBI 签名（`wts` + `w_rid`，mixinKey 由 nav 的
+   `wbi_img` 派生），`fnval=16&fourk=1&fnver=0` 取 DASH；按 AVC 优先、分辨率/帧率/带宽排序。
+   登录态实测可得 `116(1080P60)/80/64/32/16`。
+3. **下载**：`/bin/curl` 后台双轨（视频 `v.m4s` + 音频 `a.m4s`），
+   `{ cmd; echo $? > rc; } > log 2>&1 &` 立即返回，避免 `execShell` 同步阻塞；
+   进度由 `fs.stat` 轮询文件大小得出。
+4. **合并**：`/bin/ffmpeg -y -hide_banner -loglevel error -i v.m4s -i a.m4s -map 0:v:0 -map 1:a:0 -c copy -movflags +faststart out.mp4`
+   （设备 ffmpeg 4.4.1，无 libx264，但 `-c copy` 不需要编码器；实测 79MB 1080P 合并约 1.2–2s）。
+5. **落盘**：
+   - LoliMedia：`/userdisk/Favorite/bili/<bvid>/<分P标题>.mp4` + 同名 `.jpg` 封面，再按
+     Python `json.dumps` 风格（`", "` / `": "` 带空格、字段顺序固定）写
+     `/userdisk/loli/datas/bili_local_videos.db`；`page` 用「该稿件已下载文件序号（0 起）」。
+   - 本应用：`/userdisk/bili_downloader/<bvid>/<分P标题>.mp4` + 封面 + `index.json`。
+
+## 真机验证记录（2026-11-21，串号 ME81900008901070）
+
+- 数据层：`session ok=true mid=500740545`、`search video n=20`、`search author n=20`、
+  `author fans=33643`、`authorVideos n=12`、`myinfo ok`、`myVideos n=12`、`favFolders n=28`、
+  `favItems n=20`、`library n=1`。
+- 详情页自检：`BD detail ok pages=4`、`BD detail exists size=83114745`（已下载状态正确）。
+- 全视图渲染走查（脚本按顺序切换 6 个视图，模板分支有错会打 error 日志）：
+  `browse n=20 pages=7` → `hot n=12` → `search n=20` → `searchAuthor n=20` →
+  `author 咕的岛鸽 n=12` → `mine 善解人意大泯然 n=12` → `favs folders=28 n=20` →
+  `downloads n=2` → `settings ok` → `detail pages=4 rel=20 rep=6`，全程无 error。
+- 下载（1080P，qn=80）：`app phase=done size=83114745` / `loli phase=done size=83114745`，
+  `ffprobe` 校验 `h264 1920x1080 + aac 151.7s`。
+- 下载（720P，qn=64，字节码包）：`app/loli phase=done size=36496431`。
+- LoliMedia 接受外部写入：启动 LoliMedia 后索引文件内容与大小（544B）均未变化，条目未被回收。
+
+### 详情页 / 跳转 / 输入法（2026-11-21 23:30–23:31 脚本自检）
+
+详情页（已下载稿件 BV1YYaS61EsY，打开即探测两处落盘）：
+
+```
+BD detail ok title=[Phigros/主线第九章 pages=4 cid=42865395756
+BD detail exists size=36496431
+SMK detail done dlDone=true pages=4 play=501739 danmaku=1581 owner=咕的岛鸽/521730845 msg=已下载 34.8M
+```
+
+跳转 LoliMedia：
+
+```
+BD loli navToApp ok=true
+home-index===topAppId===from 8001795325325326 change to 8001687764241349=isTopChange=true
+```
+
+> 坑：**不能用 `execShell` 调 `/bin/miniapp_cli start` 跨应用跳转** —— 框架线程正阻塞在我们的同步 JS 里，
+> 而 miniapp_cli 又要请求框架，双方互等，页面直接卡死（实测日志停在调用点、无后续输出）。
+> 正确做法是框架自带的 `$falcon.__NAVIGATOR.navToApp(appid, page)`。
+
+搜索页调起系统输入法（payload 完整传到输入法 app）：
+
+```
+console(8001666679481944).warn.0: this.$page.loadOptions.contents==== {"text":"","placeholder":"输入关键词","maxlength":40,"autofocus":true}
+home-index===topAppId===from 8001795325325326 change to 8001666679481944=isTopChange=true
+```
+
+### 下载进度条（2026-11-21 23:35 脚本自检，qn=16 / 第 4 分P）
+
+`dl.phase` / `dl.progress` / `dlFillStyle.width` / `dl.message` 的逐秒实测（页面内 computed 绑到 `.dprogFill` 宽度）：
+
+| 秒 | phase | pct | bar | message |
+| --- | --- | --- | --- | --- |
+| 1 | probe | 5 | 5% | 探测文件大小… |
+| 2 | download | 8 | 8% | 下载中… |
+| 3 | download | 22 | 22% | 下载中… 1.8M/9.3M |
+| 4 | download | 41 | 41% | 下载中… 4.2M/9.3M |
+| 5 | download | 68 | 68% | 下载中… 7.8M/9.3M |
+| 6 | merge | 85 | 85% | 合并音视频… |
+| 7–12 | cover | 92 | 92% | 下载封面… |
+| 13 | done | 100 | 100% | 已保存 9.4M |
+
+总耗时约 11 秒（9.3 MB 视频轨 + 音频轨，360P）。落盘 `EZ.mp4` 9849675 B、`EZ.jpg` 145400 B，
+`index.json` 同时补入该条目（owner/ownerMid/play/danmaku/cover 齐全，cover 已归一化为 `archive.biliimg.com`）。
+
+> 观察：`cover` 阶段会占 ~5 秒（封面走的是 jsapi 图片下载），进度停留在 92%；属正常，非卡死。
+
+### 跳到 LoliMedia 的落点（2026-11-21 23:38 脚本自检，已确认落在哔哩下载页）
+
+框架的 `DictPen_<时间>.log` 会写页面生命周期，这是唯一能证明「跳过去到底落在哪一页」的证据：
+
+```
+PageLifecycle->onStart:_app->getNickName()=LoliMedia. _pageName=apps_bilis.
+```
+
+同一时刻的旁证：
+
+```
+BD loli navToApp ok=true
+home-index===topAppId===from 8001795325325326 change to 8001687764241349=isTopChange=true
+dynamic_load_jsapi .../8001687764241349/b/libs/libjsapi_bridge_1757385283.so
+```
+
+> 查法：`adb shell "grep -a bilis /userdata/applog/DictPen_*.log | tail"`（`PageLifecycle` 行只出现在这个文件里）。
+> 注意 `miniapp` 的 `console.warn` 在 `YD_PEN_APP.log`，框架侧的页面生命周期在 `DictPen_*.log`，两边都要看。
+
+### 详情页布局重做（2026-11-21 23:48，按用户逐条反馈）
+
+用户对旧详情页（左封面 + 右侧平铺四面板 + 按钮在底部一行）的判定：按钮被挤到看不见、标题信息应在右栏、
+右侧不该平铺成两栏、作者头像/昵称/分P 显示不全、播放量出现两次、字号太小、最右侧有一条空白。
+
+新布局（**左 38vw + 右 62vw = 100vw，无空白**）：
+
+| 区域 | 内容 |
+| --- | --- |
+| 左列 38vw | 封面 `<image resize="cover">` 铺满整列、`opacity:0.6` 压暗；**两个下载按钮绝对定位浮在封面底部**；下载中在按钮下方显示进度条 + 文案 |
+| 右栏顶部 | 圆形头像（点击进作者页）+ 昵称 + 单行 meta「50.2万 播放 · 1581 弹幕 · 4P」+ 返回键 |
+| 右栏中部 | 标题（2 行截断） |
+| 右栏下部 | 四个胶囊 tab（简介 / 分P N / 评论 N / 相关）切换**单个**面板，内容在 `.dbody` 单个纵向 scroller 内 |
+
+字号整体上调到 `1.85–2.15vw`（≈18–21px，960 宽下），播放量只在 meta 里出现一次；相关推荐封面 13vw×7.31vw。
+
+脚本自检（smoke）：
+
+```
+SMK6 open ok title.len=52 owner=咕的岛鸽 pages=4 sub=50.2万 播放 · 1581 弹幕 · 4P dlDone=true
+SMK6 panel=pages / replies / related / desc      （逐 700ms 切换，无异常）
+SMK6 end panel=desc
+```
+
+## 构建 / 安装
+
+```powershell
+# 调试包（.js，日志能直接看到）
+cd D:\pen_programs\bili-downloader
+& 'C:\Users\48987\AppData\Roaming\npm\aiot-cli.cmd' -p
+
+# 生产包（.js.bin 字节码，上架/分发用）
+& 'C:\Users\48987\AppData\Roaming\npm\aiot-cli.cmd' -q -p
+
+$adb='C:\Program Files\scrcpy-win64-v3.3.3\adb.exe'
+& $adb -s ME81900008901070 push .\8001795325325326.1_0_1.amr /tmp/bdrel.amr
+& $adb -s ME81900008901070 shell "miniapp_cli install /tmp/bdrel.amr"
+& $adb -s ME81900008901070 shell "miniapp_cli start 8001795325325326"
+
+# 日志（console.log 不落盘，只有 warn/error 落）
+& $adb -s ME81900008901070 shell "grep -a 'BD ' /userdata/applog/YD_PEN_APP.log | tail -n 30"
+```
+
+## 离线可用（个人主页）
+
+`src/services/cache.js` 把「上一次成功拿到的数据」写进应用私有存储（key 前缀 `bd_cache_`），
+接口失败时自动回退到缓存，并在个人主页顶栏显示橙色「离线缓存」标记。
+
+| 缓存键 | 内容 |
+| --- | --- |
+| `mine_info` | 账号 mid / 昵称 / 头像 |
+| `mine_uploads` | 我的投稿第一页 |
+| `mine_favfolders` | 收藏夹列表 |
+| `mine_fav_<id>` | 各收藏夹第一页 |
+
+「下载」tab 本身读本地文件（`index.json` + LoliMedia 索引），天然离线可用。
+
+真机验证（断开 wlan0 后冷启动，2026-11-21 23:21）：
+
+```
+BD nav login=false uname= err=响应不是 JSON      ← 网络已断
+BD mine cache info 善解人意大泯然                ← 账号信息走缓存
+BD mine cache uploads n=12                       ← 投稿列表走缓存
+BD mine done mtab=uploads n=12 offline=true      ← 顶栏显示「离线缓存」
+```
+
+首页列表离线时不再显示原始错误，改为提示「网络不可用，请检查 Wi-Fi 后点刷新」。
+
+## 账号：扫码登录 / 退出登录
+
+会话有三种来源，按优先级取用（`src/services/session.js`）：
+
+| 顺序 | 来源 | 位置 |
+| --- | --- | --- |
+| 1 | 本应用自己扫码登录（TV 二维码） | `/userdisk/bili_downloader/session.json` |
+| 2 | 借用 LoliMedia 已登录的 cookie（仅本机、仅自用方便） | `/userdisk/loli/datas/bili_credentials.db` |
+| — | 用户主动退出后写下 opt-out，**不再借用** | `/userdisk/bili_downloader/no_borrow` |
+
+- 设置页账号行：未登录显示「扫码登录」，已登录显示「退出登录」。
+- 二维码用 `src/services/login.js` 走 `/bin/curl` 发 **form-urlencoded**（passport 只收表单；`$falcon.jsapi.http` 只会发 JSON），
+  回调拿到的 BV 站 cookie 由 `src/services/qrpng.js` 自己编码成 1-bit PNG（3 KB）再 `base64 -d` 落盘给 `<image>` 显示 —— 用 div 拼二维码要上千节点会掉帧。
+- 退出登录：清 `session.json` + 写 `no_borrow`，随后 `refreshNav` 变匿名；冷启动实测 `BD cred none` → `BD nav login=false`（仍能取推荐流，只是最高 480P）。
+- 本应用**没有** `libs/`（无 native httpjson），所以登录只用 curl + 内建 PNG 编码，不依赖 native 模块。
+
+## LoliMedia 列表刷新（重启宿主）
+
+LoliMedia 与本应用同一个 `/usr/bin/miniapp` 宿主进程，**没有「只关它」的 API**
+（`global.restartMiniapp(appid)` 在本固件返回 undefined 且无效果，`$falcon.__NAVIGATOR` 只有 navToApp/closeApp）。
+
+所以「让它重读索引」的唯一办法是重启宿主，做成后台分离脚本：
+
+```sh
+# /userdisk/bili_downloader/reopen.sh —— 由 reopenLoli() 写入后 setsid 执行
+/bin/sleep 1
+kill -9 $(pidof miniapp)
+/bin/sleep 16          # 宿主约 13s 后被监督进程拉起，留余量
+/bin/miniapp_cli start 8001687764241349 apps_bilis
+```
+
+- 触发点：设置页「重启刷新」；详情页「下载到 LoliMedia」完成后出现的「重启 LoliMedia 刷新列表」按钮（附原因小字）；以及完成后点「打开 LoliMedia」时（`dlJustDone` + `target==='loli'`）。
+- **必须落 .sh + `setsid`**：内联 `(kill …; sleep …) &` 从 `execShell` 发出去会随宿主一起被杀，实测执行不到 kill。
+- 代价：本应用一起退出，16 秒后自动出现在 LoliMedia 的哔哩下载页（已用提示文案告知）。
+- 真机验证（2026-11-22 01:23）：`S3 reopen ok=true ms=28` → 宿主 pid 305→621 → `miniapp_cli start` 输出 `{"ret":0}` → 框架日志 `PageLifecycle->onStart ... LoliMedia ... _pageName=apps_bilis`。
+
+### 2026-11-22 01:34–01:39 第二轮：二维码改 div 点阵 + 下载不再重启
+
+- **点「下载到 LoliMedia」会立刻重启（真 bug）**：`download.js` 的 `runTask` 在 `target==='loli'` 时先调了 `loli.restartLoli()`（最早按「下载前先杀掉 LoliMedia 后台」写的），而 `restartLoli()` 内部试的 `global.restartMiniapp()` 在本固件上**其实会重启整个宿主**（只是返回 undefined）。已删掉这段前置调用，`restartLoli()` 也改成空实现并写明原因，避免再被误用。现在下载过程中不会重启，只有下载完成后点「重启 LoliMedia 刷新列表」才会（这一步是必须的）。
+- **二维码仍不显示（真机二次确认）**：文件确实写在 `/userdisk/bili_downloader/qr.png`（5 KB，本地 jsQR 能解码），但 `<image src="file:///userdisk/...">` 在这台笔上就是不显示 ⇒ 改成**用 div 点阵画**：按行把暗段合成 run（45 阶 = 514 个绝对定位方块，3px 每格、白底 147×147），完全不依赖图片解码。日志 `BD qr draw n=45 px=147 segs=514`。
+- 产物：`8001795325325326.1_0_1.amr`，103854 B，SHA256 `72917CE2346946E444F6B95F9E08C15D4868D2A8B4E57E507140EA34BC1D6DF7`。
+
+### 2026-11-22 01:42–01:47 启动页（使用说明，一句一页 + 只首次显示）
+
+启动时盖一层说明页（`.sp`，绝对定位铺满），**只有首次启动会显示**（标记文件 `/userdisk/bili_downloader/splash_seen`，存在就跳过，日志 `BD splash skip (seen)`）。共 3 页、一句一页，右上角 `1 / 3` 页码，底部按钮前两页是「下一步」、第三页是「开始使用」：
+
+1. 左侧三个键：视频 / 搜索 / 设置
+2. 点视频进详情，选下载位置后点下载
+3. 建议搭配 LoliMedia 一起用：下到 LoliMedia 的视频能直接在它里面播放。它和本应用共用同一个后台进程、页面读的是缓存索引，所以下载完要点「重启刷新」让它重新读取（本应用会一起关闭，约 16 秒后自动回到 LoliMedia）
+
+点完「开始使用」写标记文件（`writeTextAtomic`），以后启动直接进主界面。真机自检（2026-11-22 01:45）：`BD splash show` → `page=1` → `page=2` → `BD splash done` → 标记落盘；再次冷启动 `BD splash skip (seen)`。
+
+产物：`8001795325325326.1_0_1.amr`，104797 B，SHA256 `EC147C19742EB894247FACBF7658191DFE9D20F6FA59F48007F2FA67252AB92D`。
+
+## 已知限制与坑
+
+- **这台笔的 `1vh = 2.66px`（屏幕只有 266px 高）**：任何控件高度都必须按“实际像素 ÷ 2.66”折算。
+  按网页习惯写 `height: 5.8vh`（= 15px）配 `font-size: 2vw`（= 19px）会把文字上下切掉，
+  看起来像“字太小 / 显示不全”。项目里控件高度统一用 `12–18vh`（32–48px），正文行高用 `9–10vh`（24–26px）。
+- 观察：官方「桌面」应用内含 [AppWhitelistCleaner] cleanUnofficialApps，会拉取官方白名单清理非官方应用（本次拉取失败，未触发清理）。侧载应用存在被清理风险，正式分发建议走 PStore。
+- **`execShell` 同步阻塞**：耗时命令必须 `{ ...; } > log 2>&1 &` 放到后台，用 rc 文件判结果。
+- **`fs` 模块没有 writeFile**：文本落盘只能 `printf %s '<base64>' | /bin/base64 -d >> file`（分块 6000 字符），
+  再 `mv -f` 做原子替换。
+- **`http.request` 没有 cookie 罐、不返回响应头**：所以下载走 `curl`，账号走显式 `Cookie` 头。
+- **图片域名**：`i0/i1/i2.hdslb.com` 在笔上解析不了，封面必须换成 `archive.biliimg.com`（http）。
+- **`scroller` 横向滚动属性是 `scroll-direction="horizontal"`**（写成 `direction` 无效）。
+- **单页包不能被 `miniapp_cli start` 挂载**，必须 ≥2 页（本项目保留 `blank` 占位页）。
+- **`<text>` 内容不能换行**、`flex:1` 简写无效、样式用单类选择器；否则渲染空白或构建告警。
+- 写源文件**不要用 PowerShell 的 `Get-Content`/`Set-Content`**（按 GBK 解码会把中文写坏），用编辑器/Node。
+- LoliMedia 加载时按 `videoFile` 是否存在回收索引并重写整份文件：务必先落视频文件、再写索引。
+
+## 当前界面（用户已逐项验收）
+
+按用户逐项肉眼验收的版本，六视图：浏览（推荐/热搜）、搜索、设置、作者、我的、详情。
+
+| 视图 | 关键布局 |
+| --- | --- |
+| 左导航 | 8vw 宽；三个 6.2vw 灰色圆角按钮（图标 2.95vw）：视频 / 搜索 / 设置；选中态粉底 |
+| 顶栏 | 17vh；bilibili 白色词标（官方图，比例 2.134:1）+「下载」+ 推荐/热搜（选中粉字 + 粉色下划线）+ 刷新 + 头像 |
+| 卡片 | 26vw；封面 26vw×14.63vw；标题 1.6vw、UP 1.4vw；横向滚动（scroll-direction="horizontal"）；行尾「+ 刷新更多」 |
+| 详情 | 左 42vw 封面（55% 不透明）+ 居中两个胶囊按钮（下载到 LoliMedia / 下载到应用文件夹，完成后换成 打开 LoliMedia / 查看下载位置）+ 进度条；下载到 LoliMedia 完成后额外出现「重启 LoliMedia 刷新列表」按钮与原因小字；右 58vw：头像行（圆形头像可进作者页、评论按钮、返回）→ 标题 → 单滚动页（简介 / 分P / 相关推荐） |
+| 评论 | 右侧浮层（left:44vw 起），独立滚动 |
+| 搜索 | 大搜索框（系统输入法）+ 搜索/清空按钮 + 视频/作者/图文三个 chip；未搜索时显示搜索历史（可点） |
+| 我的 | 投稿 / 收藏 / 下载 三个 tab；收藏夹横滑条；离线时顶栏显示「离线缓存」 |
+
+### 交互修复记录（2026-11-22 00:20–01:05，脚本自检 + 用户验收）
+
+- **搜索**：新增「清空」按钮（回到空搜索框 + 历史）；历史改为落文件 `/userdisk/bili_downloader/hist.json`（原来用 `$falcon.jsapi.storage`，每次冷启动 `n=0` 不持久），冷启动实测 `BD hist n=4 first=明日方舟`。
+- **详情返回**：记住本轮浏览的来源列表页 `srcMode`，任意嵌套深度一步返回来源页（日志 `BD detail back to browse (from author)`）。
+- **作者页数据**：`rowItems` 之前对所有视图都返回浏览列表，导致作者页显示首页推荐 —— 已按视图分流（search / author / mine / list）；搜索结果里的作者用圆形头像卡片。
+- **返回键失灵**：`authorFrom` 会自指成 `author`（作者页→视频→作者页），点返回等于没动；现在从详情进作者页记住 `detail`，并加兜底 `(back === author) ? browse : back`。
+- **跳去别的视频（触摸穿透）**：从搜索进详情时底层横滑行仍挂载以保留滚动位置，落在详情页空隙的触摸会漏到下层卡片；现在详情/评论浮层整块挂 `@click="noopTap"` 吞掉触摸，并加 400ms 视图切换锁（日志 `BD tap locked`）。
+- **个人主页**：收藏夹条改成横向 scroller（28 个收藏夹可滑）；下载页封面改为优先远端 `archive.biliimg.com`，离线回退本地 `file://` 路径。
+- **设备清理**：删除测试下载（EZ / IN / AT 共 133MB）、`_probe` 探测目录与 LoliMedia 索引里的测试条目；保留 `hist.json`（搜索历史）。
+- **收藏夹间距**：`.favinner .chip` 是后代选择器，Weex 不支持（构建报 `Selector ... is not supported`），改为单独类 `.favChip`（`margin-right:0.9vw`），收藏夹横向列表间距才真正生效。
+- **本轮产物**：`8001795325325326.1_0_1.amr`，105469 B，SHA256 `0190FFDAD8C0738EE719E33D0B553C879930BEC139A8BB4481AB518181D59397`（-q 正式包，含扫码登录 / 退出登录 / 重启刷新 / 详情页重启按钮；已装机冷启动验证：`BD mounted` → `BD cred none`（当前处于已退出登录状态）→ `BD list 20`）。
+
+### 2026-11-22 01:25–01:33 收尾修的三处
+
+- **二维码不显示（真 bug）**：`startQr` 里用了 `Math.round(sw * 0.42)`，而 `sw` 是 `data()` 内部的局部变量（`const sw = envNum('deviceWidth', 960)`），方法作用域里根本没有 → `ReferenceError` 被 async 吞掉，二维码文件从未生成（日志只有 `BD qr gen ok=true`，没有后续 `QR png`）。改成 `Math.round(this.N.qr * 2)`，并给 `encodeQr` / `writeQrPng` 各加 try/catch + 日志。
+  验证：`QR png size=196 scale=4 bytes=5164 ok=true` → `BD qr img file:///userdisk/bili_downloader/qr.png` → `BD qr poll round=0 state=waiting`；把设备上的 PNG 拉回本地用 jsQR 解码，得到 `https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/auth?auth_code=…`，说明矩阵与 PNG 编码都正确。
+- **未登录头像**：原来是 LoliMedia 资源里的橙色圆（实际是番茄小说 icon），换成自制的中性灰圆 + 人形剪影（`src/assets/icons/ic_user.png`，128×128）。
+- **详情页重启入口**：下载到 LoliMedia 完成时，封面中间多一个「重启 LoliMedia 刷新列表」按钮，下面一行小字说明为什么必须重启（同一宿主进程、本应用会一起关闭、约 16 秒后自动回到 LoliMedia）。
