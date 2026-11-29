@@ -589,6 +589,8 @@ export default {
 
 
 
+
+
     this.checkSplash();
 
 
@@ -1546,14 +1548,15 @@ export default {
       });
       this.dlId = t.id;
       this.busy = true;
-      this.dl = { phase: 'start', progress: 0.01, message: '开始…' };
+      this.dl = { phase: 'start', progress: 0.01, message: '开始…', target: target };
       const self = this;
       const done = await runTask(t, function (s) {
-        self.dl = { phase: s.phase, progress: s.progress, message: s.message };
+        self.dl = { phase: s.phase, progress: s.progress, message: s.message, target: target };
       });
       this.busy = false;
       if (done && done.phase === 'done') {
         this.dlDone = true;
+        this.dl = { phase: 'done', progress: 1, target: target, message: done.message || '下载完成' };
         this.say(done.message || '下载完成');
       } else {
         this.say((done && done.message) || '下载失败');
