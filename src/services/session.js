@@ -2,6 +2,7 @@
 //            ②复用 LoliMedia 已登录的 cookie（/userdisk/loli/datas/bili_credentials.db）
 // 后者是笔上公开文件，真机验证有效（mid 500740545）；新用户没有它，必须自己扫码登录。
 import { createClient, cookieFromSession } from './bili/client.js';
+import { getJson as curlJson } from './curlapi.js';
 import { readText, writeTextAtomic, sh } from './shell.js';
 import { logWarn } from './storage.js';
 
@@ -195,6 +196,20 @@ export async function ensureSession() {
       }
     });
     state.buvid3 = picked.buvid3;
+  }
+  if (state.cookie && !state.buvid3) {
+    // 没有 buvid3 时空间接口容易被风控（-352/412），现场取一个
+    try {
+      const spi = await curlJson('https://api.bilibili.com/x/frontend/finger/spi', 'https://www.bilibili.com/');
+      const b3 = spi && spi.ok && spi.data ? String(spi.data.b_3 || '') : '';
+      if (b3) {
+        state.buvid3 = b3;
+        state.cookie = state.cookie + (state.cookie.indexOf('buvid3=') >= 0 ? '' : '; buvid3=' + b3);
+        logWarn('BD buvid3 ok len=' + b3.length);
+      }
+    } catch (e) {
+      logWarn('BD buvid3 err ' + ((e && e.message) || e));
+    }
   }
   if (state.cookie) c.setCookie(state.cookie);
   state.ready = true;

@@ -93,6 +93,7 @@ export function normalizeVideo(raw, source) {
     desc: typeof raw.desc === 'string' ? raw.desc : '',
     durationSec: isFinite(dur) && dur > 0 ? Math.floor(dur) : 0,
     view: Number(stat.view) || 0,
+    pub: Number(raw.pubdate || raw.ctime || 0),
     source: source || ''
   };
 }
@@ -118,6 +119,7 @@ export function normalizeSearch(raw) {
     desc: stripHtml(raw.description || ''),
     durationSec: parseDuration(raw.duration),
     view: Number(raw.play) || 0,
+    pub: Number(raw.pubdate || raw.ctime || raw.pub_time || 0),
     source: 'search'
   };
 }
@@ -214,9 +216,24 @@ function failFrom(res) {
 }
 
 // 推荐：单次 20 条（ps 上限，匿名不可翻页/换批——见文件头实测）
-export async function fetchRecommended(client, pn) {
+export async function fetchRecommended(client, pn, opts) {
   const page = Math.max(1, Math.floor(Number(pn) || 1));
-  const res = await client.request('/x/web-interface/index/top/feed/rcmd', { ps: RCMD_PAGE_SIZE, pn: page, fresh_type: page > 1 ? 3 : 1 });
+  const o = opts || {};
+  // 2026-11-29 去个性化：
+  //   1) 默认不带登录 Cookie，且不传 fresh_type 等与观看历史相关的参数；
+  //   2) 推荐源可选 'web'（网页版首页流）/ 'mobile'（手机版 V8 流），避免再被当成「云视听小电视」。
+  const q = { ps: RCMD_PAGE_SIZE, pn: page, web_location: 1430650 };
+  if (o.src === 'mobile') {
+    q.feed_version = 'V8';
+    q.homepage_ver = 1;
+    q.y_num = 4;
+    q.fresh_type = 4;
+    q.fetch_row = 1;
+  }
+  const res = await client.request('/x/web-interface/index/top/feed/rcmd', q, {
+    noCookie: o.noCookie !== false,
+    ua: o.ua || ''
+  });
   if (!res.ok) return failFrom(res);
   const arr = (res.data && res.data.item) || [];
   const items = [];

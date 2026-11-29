@@ -163,9 +163,21 @@ export function createClient(opts) {
     const t0 = now();
     // ro.get 可注入替代传输（如 native libcurl 文本 GET：指纹敏感接口绕 jsapi.http -352）
     const getter = ro.get || get;
+    // 2026-11-29：支持单请求覆盖请求头
+    //   ro.noCookie —— 不带登录 Cookie（推荐流不掺账号观看历史）
+    //   ro.ua       —— 覆盖 User-Agent（推荐源 网页/手机 切换）
+    let hd = headers;
+    if (ro.noCookie) hd = apiHeaders('');
+    if (ro.ua) {
+      const h2 = {};
+      const srcKeys = Object.keys(hd || {});
+      for (let i = 0; i < srcKeys.length; i++) h2[srcKeys[i]] = hd[srcKeys[i]];
+      h2['User-Agent'] = ro.ua;
+      hd = h2;
+    }
     let res;
     try {
-      res = await getter(url, { headers: headers, timeout: ro.timeout || timeout });
+      res = await getter(url, { headers: hd, timeout: ro.timeout || timeout });
     } catch (e) {
       return fail('transport', { message: (e && e.message) || String(e), ms: now() - t0 });
     }

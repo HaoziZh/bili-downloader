@@ -43,7 +43,6 @@
         <div class="grow"></div>
         <div class="chip" :class="stype === 'video' ? 'chipOn' : ''" @click="setStype('video')"><text class="chipTxt" :class="stype === 'video' ? 'chipTxtOn' : ''">视频</text></div>
         <div class="chip" :class="stype === 'author' ? 'chipOn' : ''" @click="setStype('author')"><text class="chipTxt" :class="stype === 'author' ? 'chipTxtOn' : ''">作者</text></div>
-        <div class="chip" :class="stype === 'article' ? 'chipOn' : ''" @click="setStype('article')"><text class="chipTxt" :class="stype === 'article' ? 'chipTxtOn' : ''">图文</text></div>
       </div>
 
       <div v-if="mode === 'author'" class="top">
@@ -85,79 +84,145 @@
           <text v-if="!hist.length" class="emptyTxt">点上面搜索框，输入关键词开始搜索</text>
         </div>
 
-        <div v-if="mode === 'browse' || (mode === 'search' && searched) || (mode === 'detail' && detailFrom === 'search')" class="hwrap">
-          <scroller ref="searchRow" class="hrow" scroll-direction="horizontal" show-scrollbar="false" @scroll="onRowScroll">
-            <div class="hinner">
-              <div v-for="it in rowItems" :key="it.key" class="vcard" :class="it.kind === 'author' ? 'vcardAuthor' : ''" @click="openItem(it)">
-                <image v-if="it.kind === 'author'" class="acover" :src="it.face || it.cover" :width="N.acw" :height="N.acw"></image>
-                <image v-else class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
-                <text class="vtitle" :class="it.kind === 'author' ? 'vtCenter' : ''">{{ it.title }}</text>
-                <text class="vmeta" :class="it.kind === 'author' ? 'vtCenter' : ''">{{ it.meta }}</text>
+        <div class="rows" :class="mode === 'settings' ? 'rowsOff' : ''">
+          <!-- 首页/推荐/热搜 -->
+          <div class="hwrap hwAbs" :class="mode === 'browse' ? 'hwOn' : 'hwOff'">
+            <scroller :key="'row' + browseKey" class="hrow" scroll-direction="horizontal" show-scrollbar="false">
+              <div class="hinner">
+                <div v-for="it in list" :key="it.key" class="vcard" @click="openItem(it)">
+                  <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
+                  <text class="vtitle">{{ it.title }}</text>
+                  <text class="vmeta">{{ it.meta }}</text>
+                </div>
+                <div v-if="list.length > 0" class="morecard" @click="loadMore">
+                  <div class="moreCircle"><text class="morePlus">+</text></div>
+                  <text class="moreTxt">{{ moreBusy ? '加载中' : '刷新更多' }}</text>
+                </div>
+                <text v-if="list.length === 0" class="emptyTxt">{{ emptyText }}</text>
               </div>
-              <div v-if="mode === 'browse' && rowItems.length > 0" class="morecard" @click="loadMore">
-                <div class="moreCircle"><text class="morePlus">+</text></div>
-                <text class="moreTxt">{{ moreBusy ? '加载中' : '刷新更多' }}</text>
-              </div>
-              <text v-if="rowItems.length === 0" class="emptyTxt">{{ emptyText }}</text>
-            </div>
-          </scroller>
-        </div>
+            </scroller>
+          </div>
 
-        <div v-if="mode === 'author'" class="hwrap">
-          <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
-            <div class="hinner">
-              <div class="acard" @click="openAuthor(author.mid)">
-                <image class="acover" :src="author.face" :width="N.acw" :height="N.acw"></image>
-                <text class="vtitle">{{ author.name }}</text>
-                <text class="vmeta">{{ author.fansText }}</text>
+          <!-- 搜索结果 -->
+          <div class="hwrap hwAbs" :class="(mode === 'search' && searched) ? 'hwOn' : 'hwOff'">
+            <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
+              <div class="hinner">
+                <div v-for="it in searchList" :key="it.key" class="vcard" :class="it.kind === 'author' ? 'vcardAuthor' : ''" @click="openItem(it)">
+                  <image v-if="it.kind === 'author'" class="acover" :src="it.face || it.cover" :width="N.acw" :height="N.acw"></image>
+                  <image v-else class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
+                  <text class="vtitle" :class="it.kind === 'author' ? 'vtCenter' : ''">{{ it.title }}</text>
+                  <text class="vmeta" :class="it.kind === 'author' ? 'vtCenter' : ''">{{ it.meta }}</text>
+                </div>
+                <div v-if="searchList.length > 0" class="morecard" @click="searchMore">
+                  <div class="moreCircle"><text class="morePlus">+</text></div>
+                  <text class="moreTxt">{{ moreBusy ? '加载中' : '加载更多' }}</text>
+                </div>
+                <text v-if="searchList.length === 0 && searched" class="emptyTxt">{{ emptyText }}</text>
               </div>
-              <div v-for="it in rowItems" :key="it.key" class="vcard" @click="openItem(it)">
-                <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
-                <text class="vtitle">{{ it.title }}</text>
-                <text class="vmeta">{{ it.meta }}</text>
-              </div>
-            </div>
-          </scroller>
-        </div>
+            </scroller>
+          </div>
 
-        <div v-if="mode === 'mine'" class="hwrap">
-          <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
-            <div class="hinner">
-              <div v-for="it in rowItems" :key="it.key" class="vcard" @click="openItem(it)">
-                <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
-                <text class="vtitle">{{ it.title }}</text>
-                <text class="vmeta">{{ it.meta }}</text>
+          <!-- 作者页 -->
+          <div class="hwrap hwAbs" :class="mode === 'author' ? 'hwOn' : 'hwOff'">
+            <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
+              <div class="hinner">
+                <div class="acard" @click="openAuthor(author.mid, author.name, author.face)">
+                  <image class="acover" :src="author.face" :width="N.acw" :height="N.acw"></image>
+                  <text class="vtitle">{{ author.name }}</text>
+                  <text class="vmeta">{{ author.fansText }}</text>
+                </div>
+                <div v-for="it in authorItems" :key="it.key" class="vcard" @click="openItem(it)">
+                  <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
+                  <text class="vtitle">{{ it.title }}</text>
+                  <text class="vmeta">{{ it.meta }}</text>
+                </div>
+                <div v-if="authorItems.length > 0" class="morecard" @click="authorMore">
+                  <div class="moreCircle"><text class="morePlus">+</text></div>
+                  <text class="moreTxt">{{ moreBusy ? '加载中' : '加载更多' }}</text>
+                </div>
               </div>
-              <text v-if="rowItems.length === 0" class="emptyTxt">{{ emptyText }}</text>
-            </div>
-          </scroller>
+            </scroller>
+          </div>
+
+          <!-- 个人主页 -->
+          <div class="hwrap hwAbs" :class="mode === 'mine' ? 'hwOn' : 'hwOff'">
+            <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
+              <div class="hinner">
+                <div v-for="it in mineItems" :key="it.key" class="vcard" @click="openItem(it)">
+                  <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
+                  <text class="vtitle">{{ it.title }}</text>
+                  <text class="vmeta">{{ it.meta }}</text>
+                </div>
+                <text v-if="mineItems.length === 0" class="emptyTxt">{{ emptyText }}</text>
+              </div>
+            </scroller>
+          </div>
         </div>
 
         <div v-if="mode === 'settings'" class="swrap">
-          <div class="srow">
-            <text class="slabel">下载清晰度</text>
-            <div class="chip" :class="qn === 80 ? 'chipOn' : ''" @click="setQn(80)"><text class="chipTxt" :class="qn === 80 ? 'chipTxtOn' : ''">1080P</text></div>
-            <div class="chip" :class="qn === 64 ? 'chipOn' : ''" @click="setQn(64)"><text class="chipTxt" :class="qn === 64 ? 'chipTxtOn' : ''">720P</text></div>
-            <div class="chip" :class="qn === 32 ? 'chipOn' : ''" @click="setQn(32)"><text class="chipTxt" :class="qn === 32 ? 'chipTxtOn' : ''">480P</text></div>
+        <div class="scols">
+          <div class="scol scolL">
+            <text class="ssec">下载</text>
+            <div class="scard">
+              <div class="srow2">
+                <text class="slabel2">清晰度</text>
+                <div class="grow"></div>
+                <div class="chip2" :class="qn === 80 ? 'chip2On' : ''" @click="setQn(80)"><text class="chip2Txt" :class="qn === 80 ? 'chip2TxtOn' : ''">1080P</text></div>
+                <div class="chip2" :class="qn === 64 ? 'chip2On' : ''" @click="setQn(64)"><text class="chip2Txt" :class="qn === 64 ? 'chip2TxtOn' : ''">720P</text></div>
+                <div class="chip2" :class="qn === 32 ? 'chip2On' : ''" @click="setQn(32)"><text class="chip2Txt" :class="qn === 32 ? 'chip2TxtOn' : ''">480P</text></div>
+              </div>
+              <div class="srow2">
+                <text class="slabel2">位置</text>
+                <div class="grow"></div>
+                <text class="sval">LoliMedia 或应用文件夹</text>
+              </div>
+            </div>
+
+            <text class="ssec">推荐</text>
+            <div class="scard">
+              <div class="srow2">
+                <text class="slabel2">推荐源</text>
+                <div class="grow"></div>
+                <div class="chip2" :class="recSrc === 'web' ? 'chip2On' : ''" @click="setRecSrc('web')"><text class="chip2Txt" :class="recSrc === 'web' ? 'chip2TxtOn' : ''">网页版</text></div>
+                <div class="chip2" :class="recSrc === 'mobile' ? 'chip2On' : ''" @click="setRecSrc('mobile')"><text class="chip2Txt" :class="recSrc === 'mobile' ? 'chip2TxtOn' : ''">手机版</text></div>
+              </div>
+              <div class="srow2">
+                <text class="slabel2">不带登录态</text>
+                <div class="grow"></div>
+                <div class="chip2" :class="recAnon ? 'chip2On' : ''" @click="toggleRecAnon"><text class="chip2Txt" :class="recAnon ? 'chip2TxtOn' : ''">{{ recAnon ? '开' : '关' }}</text></div>
+              </div>
+            </div>
           </div>
-          <div class="srow">
-            <text class="slabel">下载位置</text>
-            <text class="stxt">LoliMedia: /userdisk/Favorite/bili</text>
-            <text class="stxt">本应用: /userdisk/bili_downloader</text>
-          </div>
-          <div class="srow">
-            <text class="slabel">账号</text>
-            <text class="stxt">{{ loginText }}</text>
-            <div v-if="!loggedIn" class="chip chipOn" @click="openQr"><text class="chipTxt chipTxtOn">扫码登录</text></div>
-            <div v-if="loggedIn" class="chip" @click="doLogout"><text class="chipTxt">退出登录</text></div>
-            <div class="chip" @click="reloadLogin"><text class="chipTxt">刷新</text></div>
-          </div>
-          <div class="srow">
-            <text class="slabel">LoliMedia</text>
-            <text class="stxt">列表不刷新时点右边重启</text>
-            <div class="chip" @click="doReloadLoli"><text class="chipTxt">重启刷新</text></div>
+
+          <div class="scol scolR">
+            <text class="ssec">LoliMedia</text>
+            <div class="scard">
+              <div class="srow2">
+                <text class="slabel2">列表不刷新</text>
+                <div class="grow"></div>
+                <div class="sbtn3" @click="doReloadLoli"><text class="sbtn3Txt">重启刷新</text></div>
+              </div>
+              <text class="shint">共用一个后台进程，重启后 5 秒自动打开</text>
+            </div>
+
+            <text class="ssec">账号</text>
+            <div class="scard">
+              <div class="srow2">
+                <text class="slabel2">状态</text>
+                <div class="grow"></div>
+                <text class="sval">{{ loggedIn ? (me.name || '已登录') : '未登录' }}</text>
+              </div>
+              <div class="srow2">
+                <div v-if="!loggedIn" class="sbtn3" @click="openQr"><text class="sbtn3Txt">扫码登录</text></div>
+                <div v-if="loggedIn" class="sbtn3" @click="doLogout"><text class="sbtn3Txt">退出登录</text></div>
+                <div class="sbtn3" @click="reloadLogin"><text class="sbtn3Txt">刷新</text></div>
+                <div class="grow"></div>
+                <text class="sval2">v1.0.2</text>
+              </div>
+            </div>
           </div>
         </div>
+      </div>
 
         <div v-if="mode === 'detail'" class="detail dabs" @click="noopTap">
           <div class="dleft">
@@ -165,10 +230,11 @@
             <div class="dctr">
               <div v-if="!dlDone" class="dbtnMain" @click="startDl('loli')"><text class="dbtnMainTxt">下载到 LoliMedia</text></div>
               <div v-if="!dlDone" class="dbtnSub" @click="startDl('app')"><text class="dbtnSubTxt">下载到应用文件夹</text></div>
-              <div v-if="dlDone" class="dbtnMain" @click="openLoli"><text class="dbtnMainTxt">打开 LoliMedia</text></div>
+              <div v-if="dlDone && dl && dl.target === 'loli'" class="dbtnMain" @click="openLoli"><text class="dbtnMainTxt">打开 LoliMedia</text></div>
+              <div v-if="dlDone && (!dl || dl.target !== 'loli')" class="dbtnMain" @click="startDl('loli')"><text class="dbtnMainTxt">下载到 LoliMedia</text></div>
               <div v-if="dlDone" class="dbtnSub" @click="openLoliDir"><text class="dbtnSubTxt">查看下载位置</text></div>
-              <div v-if="dlDone && dl && dl.target === 'loli'" class="dbtnReload" @click="doReloadLoli"><text class="dbtnReloadTxt">重启 LoliMedia 刷新列表</text></div>
-              <text v-if="dlDone && dl && dl.target === 'loli'" class="dbtnHint">LoliMedia 与本应用同一进程，需重启宿主才能读到新视频（本应用会一起关闭，约 16 秒后自动回到 LoliMedia）</text>
+              <div v-if="dlDone && dl && dl.target === 'loli'" class="dbtnReload" @click="doReloadLoli"><text class="dbtnReloadTxt">重启刷新列表</text></div>
+              <text v-if="dlDone" class="dbtnTip">重启以刷新 LoliMedia 列表，重启后 5 秒自动打开 LoliMedia</text>
               <div v-if="dl && dl.phase !== 'done'" class="dprog">
                 <div class="dprogTrack"><div class="dprogFill" :style="dlFillStyle"></div></div>
                 <text class="dprogTxt">{{ dl.message }}</text>
@@ -178,7 +244,7 @@
 
           <div class="dright">
             <div class="dhead">
-              <image class="dface" :src="detail.ownerFace" :width="N.fz" :height="N.fz" @click="openAuthor(detail.ownerMid)"></image>
+              <image class="dface" :src="detail.ownerFace" :width="N.fz" :height="N.fz" @click="openAuthor(detail.ownerMid, detail.ownerName, detail.ownerFace)"></image>
               <div class="dheadTxt">
                 <text class="dname">{{ detail.ownerName || '未知 UP 主' }}</text>
                 <text class="dmeta">{{ detail.subText }}</text>
@@ -199,6 +265,10 @@
                   <text class="seclabel">分P · {{ detail.pages.length }}</text>
                   <div v-for="p in detail.pages" :key="p.cid" class="pitem" @click="selectPage(p)">
                     <text class="pitemTxt" :class="p.cid === curCid ? 'pitemOn' : ''">{{ p.label }}</text>
+                  </div>
+                  <div class="pallRow">
+                    <div class="pallBtn" @click="startDlAll('loli')"><text class="pallTxt">全部 → LoliMedia</text></div>
+                    <div class="pallBtn" @click="startDlAll('app')"><text class="pallTxt">全部 → 应用文件夹</text></div>
                   </div>
                 </div>
 
@@ -259,9 +329,10 @@
     <div v-if="splash" class="sp" @click="noopTap">
       <image class="spWm" :src="ic.wordmark" :width="N.spWm" :height="N.spWmh"></image>
       <text class="spTitle">视频下载器</text>
-      <text class="spNum">{{ spPage + 1 }} / 3</text>
-      <text class="spTxt">{{ spText }}</text>
-      <div class="spBtn" @click="nextSp"><text class="spBtnTxt">{{ spPage < 2 ? "下一步" : "开始使用" }}</text></div>
+      <text class="spTxt2">下到 LoliMedia 的视频不会立刻出现在它的列表里（它读的是缓存索引）。点「重启刷新」即可：本应用会一起关闭，5 秒后自动打开 LoliMedia。</text>
+      <text class="spNote2">想避开重启，可以先下到「应用文件夹」，在本应用里直接看。</text>
+      <text class="spNote">部分功能未登录时不可用：1080P 下载、个人主页、收藏夹。扫码登录在「设置」里。</text>
+      <div class="spBtn" @click="finishSplash"><text class="spBtnTxt">知道了</text></div>
     </div>
   </div>
 </template>
@@ -336,6 +407,18 @@ function envNum(k, def) {
   return def;
 }
 
+function dateText(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return '';
+  const d = new Date(n < 1e12 ? n * 1000 : n);
+  const mm = d.getMonth() + 1;
+  const dd = d.getDate();
+  const y = d.getFullYear();
+  const nowY = new Date().getFullYear();
+  const md = (mm < 10 ? '0' : '') + mm + '-' + (dd < 10 ? '0' : '') + dd;
+  return y === nowY ? md : y + '-' + md;
+}
+
 function fileSrc(u) {
   const s = String(u || '');
   if (!s) return '';
@@ -345,6 +428,9 @@ function fileSrc(u) {
 }
 
 const SPLASH_DIR = '/userdisk/bili_downloader';
+const SPLASH_VER = 'v2';
+const CFG_FILE = '/userdisk/bili_downloader/cfg.json';
+const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 const SPLASH_FILE = '/userdisk/bili_downloader/splash_seen';
 
 function plain(it) {
@@ -361,6 +447,7 @@ function plain(it) {
     upMid: it.upMid || it.mid || '',
     durationSec: Number(it.durationSec) || 0,
     view: Number(it.view) || 0,
+    pub: Number(it.pub) || 0,
     fans: Number(it.fans) || 0,
     desc: it.desc || '',
     meta: ''
@@ -377,6 +464,13 @@ export default {
       stype: 'video',
       mtab: 'uploads',
       qn: 80,
+      recSrc: 'web',
+      recAnon: true,
+      searchPage: 1,
+      authorPage: 1,
+      browseKey: 0,
+      dlAll: false,
+      dlAllTotal: 0,
       keyword: '',
       toast: '',
       msg2: '',
@@ -506,13 +600,14 @@ export default {
         o.meta = fmtCount(o.fans || o.view) + ' 粉丝';
         return o;
       }
-      o.meta = (o.up || '') + (o.durationSec ? ' · ' + fmtDur(o.durationSec) : '');
+      o.meta = (o.up || '') + (o.view ? ' · ' + fmtCount(o.view) : '') + (o.pub ? ' · ' + dateText(o.pub) : '');
       return o;
     },
     boot: async function () {
       if (this.booted) return;
       this.booted = true;
       this.loadDlSettings();
+      await this.loadCfg();
       await this.loadHist();
       logWarn('BD hist n=' + this.hist.length + ' first=' + (this.hist[0] || ''));
 
@@ -524,6 +619,12 @@ export default {
         await ensureSession();
       } catch (e) {}
       this.applySession();
+    
+    
+      
+      
+      
+      
       this.loadList();
     },
     applySession: function () {
@@ -684,7 +785,7 @@ export default {
       try {
         let r = null;
         for (let attempt = 0; attempt < 2; attempt++) {
-          const p = this.tab === 'rcmd' ? fetchRecommended(c, 1) : fetchPopular(c, 1);
+          const p = this.tab === 'rcmd' ? fetchRecommended(c, 1, this.feedOpts()) : fetchPopular(c, 1);
           r = await withTimeout(p, 12000, { ok: false, message: '网络超时，请点刷新' });
           if (r && r.ok && r.items && r.items.length) break;
           if (attempt === 0) logWarn('BD list retry, first=' + (r && (r.message || r.stage)));
@@ -717,7 +818,7 @@ export default {
       const next = (this.feedPage || 1) + 1;
       logWarn('BD more page=' + next + ' tab=' + this.tab);
       try {
-        const p = this.tab === 'rcmd' ? fetchRecommended(c, next) : fetchPopular(c, next);
+        const p = this.tab === 'rcmd' ? fetchRecommended(c, next, this.feedOpts()) : fetchPopular(c, next);
         const r = await withTimeout(p, 12000, { ok: false, message: '网络超时' });
         logWarn('BD more resp ok=' + (r && r.ok) + ' n=' + (r && r.items ? r.items.length : -1));
         if (r && r.ok && r.items && r.items.length) {
@@ -739,6 +840,60 @@ export default {
       }
       this.moreBusy = false;
     },
+    onMore: function () {
+      if (this.mode === 'search') {
+        this.searchMore();
+        return;
+      }
+      this.loadMore();
+    },
+    searchMore: async function () {
+      if (this.moreBusy) return;
+      const next = (this.searchPage || 1) + 1;
+      this.moreBusy = true;
+      logWarn('BD search more page=' + next);
+      try {
+        const mixin = await ensureMixin();
+        const r = await withTimeout(searchBili(getClient(), mixin, this.keyword, next, this.stype), 12000, { ok: false, message: '超时' });
+        if (r && r.ok && r.items && r.items.length) {
+          const seen = {};
+          this.searchList.forEach(function (it) { seen[it.key] = 1; });
+          const add = [];
+          r.items.forEach(function (it) { if (!seen[it.key]) { seen[it.key] = 1; add.push(it); } });
+          this.searchList = this.searchList.concat(add.map(this.fmtItem));
+          this.searchPage = next;
+          this.say('已追加 ' + add.length + ' 条');
+        } else {
+          this.say((r && (r.message || r.stage)) || '没有更多了');
+        }
+      } catch (e) {
+        logWarn('BD search more err ' + ((e && e.message) || e));
+      }
+      this.moreBusy = false;
+    },
+    authorMore: async function () {
+      if (this.moreBusy) return;
+      const next = (this.authorPage || 1) + 1;
+      this.moreBusy = true;
+      logWarn('BD author more page=' + next + ' mid=' + this.author.mid);
+      try {
+        const r = await withTimeout(fetchAuthorVideos(this.author.mid, next), 12000, { ok: false, message: '超时' });
+        if (r && r.ok && r.items && r.items.length) {
+          const seen = {};
+          this.authorItems.forEach(function (it) { seen[it.key] = 1; });
+          const add = [];
+          r.items.forEach(function (it) { if (!seen[it.key]) { seen[it.key] = 1; add.push(it); } });
+          this.authorItems = this.authorItems.concat(add.map(this.fmtItem));
+          this.authorPage = next;
+          this.say('已追加 ' + add.length + ' 个视频');
+        } else {
+          this.say((r && (r.message || r.stage)) || '没有更多了');
+        }
+      } catch (e) {
+        logWarn('BD author more err ' + ((e && e.message) || e));
+      }
+      this.moreBusy = false;
+    },
     shiftPage: function (d) {
       const total = Math.max(1, Math.ceil(this.rowItems.length / this.pageSize));
       let n = this.pageIdx + d;
@@ -748,7 +903,26 @@ export default {
       logWarn('BD page ' + (n + 1) + '/' + total + ' n=' + this.rowItems.length);
     },
     refreshList: function () {
+      // 2026-11-29：换 key 强制重建 scroller → 回到列表最左
+      this.browseKey = (this.browseKey || 0) + 1;
       this.say('刷新中…');
+      this.loadList();
+    },
+    feedOpts: function () {
+      return {
+        noCookie: this.recAnon !== false,
+        src: this.recSrc,
+        ua: this.recSrc === 'mobile' ? MOBILE_UA : ''
+      };
+    },
+    setRecSrc: function (v) {
+      this.recSrc = v === 'mobile' ? 'mobile' : 'web';
+      this.saveCfg();
+      this.loadList();
+    },
+    toggleRecAnon: function () {
+      this.recAnon = !this.recAnon;
+      this.saveCfg();
       this.loadList();
     },
     openSearchInput: async function () {
@@ -776,6 +950,7 @@ export default {
       }
       this.emptyText = '搜索中…';
       this.searchList = [];
+      this.searchPage = 1;
       try {
         const mixin = await ensureMixin();
         const r = await searchBili(getClient(), mixin, this.keyword, 1, this.stype);
@@ -796,7 +971,7 @@ export default {
     openItem: function (it) {
       if (Date.now() < (this.tapLock || 0)) { logWarn('BD tap locked'); return; }
       if (it.kind === 'author') {
-        this.openAuthor(it.mid);
+        this.openAuthor(it.mid, it.name, it.face);
         return;
       }
       this.openVideo(it.bvid, it.cid);
@@ -850,7 +1025,8 @@ export default {
           duration: r.duration,
           play: r.stat.view,
           danmaku: r.stat.danmaku,
-          subText: formatCount(r.stat.view) + ' 播放 · ' + formatCount(r.stat.danmaku) + ' 弹幕 · ' + pages.length + 'P',
+          pub: Number(r.pubdate) || 0,
+          subText: formatCount(r.stat.view) + ' 播放 · 时长 ' + fmtDur(Number(r.duration) || 0) + ' · ' + dateText(r.pubdate) + ' · ' + pages.length + 'P',
           statText: formatCount(r.stat.view) + '播 · ' + formatCount(r.stat.like) + '赞 · ' + formatCount(r.stat.reply) + '评',
           replyText: formatCount(r.stat.reply)
         };
@@ -888,7 +1064,8 @@ export default {
         logWarn('BD detail exists size=' + hit.size);
       }
     },
-    openAuthor: async function (mid) {
+    openAuthor: async function (mid, fbName, fbFace) {
+      this.authorPage = 1;
       const m = String(mid || '');
       if (!m || m === '0') {
         this.say('缺少作者 ID');
@@ -903,7 +1080,7 @@ export default {
       this.author = { mid: m, name: '加载中…', face: '', fansText: '', videosText: '' };
       this.authorItems = [];
       try {
-        const a = await fetchAuthor(m);
+        const a = await fetchAuthor(m, { name: fbName, face: fbFace });
         if (a && a.ok) {
           this.author = {
             mid: m,
@@ -913,9 +1090,13 @@ export default {
             videosText: a.archiveCount ? a.archiveCount + ' 个投稿' : ''
           };
         } else {
-          this.author = { mid: m, name: '作者信息不可用', face: '', fansText: '', videosText: '' };
+          this.author = { mid: m, name: fbName || '作者信息不可用', face: normalizeImageUrl(fbFace || ''), fansText: '', videosText: '' };
         }
         const v = await fetchAuthorVideos(m, 1);
+        if (!v || !v.ok) {
+          this.emptyText = '暂时取不到投稿（B 站风控），稍后点「加载更多」重试';
+          logWarn('BD author videos fail ' + ((v && v.message) || ''));
+        }
         if (v && v.ok) {
           this.authorItems = (v.items || []).map(this.fmtItem);
           if (!this.author.videosText && v.total) this.author.videosText = v.total + ' 个投稿';
@@ -1010,7 +1191,7 @@ export default {
               bvid: x.bvid,
               cid: x.cid || 0,
               title: x.title + ' · ' + (x.pageTitle || ''),
-              cover: x.cover ? normalizeImageUrl(x.cover) : fileSrc(x.coverFile || ''),
+              cover: fileSrc(x.coverFile || '') || normalizeImageUrl(x.cover || ''),
               up: x.owner || '',
               meta: '应用文件夹 · ' + fmtBytes(x.size || 0),
               local: x.file
@@ -1023,7 +1204,7 @@ export default {
               bvid: x.bvid,
               cid: 0,
               title: x.title + ' · ' + (x.page_title || ''),
-              cover: x.cover ? normalizeImageUrl(x.cover) : fileSrc(x.coverFile || ''),
+              cover: fileSrc(x.coverFile || '') || normalizeImageUrl(x.cover || ''),
               up: x.author || '',
               meta: 'LoliMedia',
               local: x.videoFile
@@ -1074,6 +1255,26 @@ export default {
       this.applySession();
       this.say('已刷新');
     },
+    loadCfg: async function () {
+      try {
+        const t = await readText(CFG_FILE, 3000);
+        const o = t ? JSON.parse(t) : null;
+        if (o) {
+          if (o.qn) this.qn = Number(o.qn) || 80;
+          if (o.recSrc === 'mobile' || o.recSrc === 'web') this.recSrc = o.recSrc;
+          if (typeof o.recAnon === 'boolean') this.recAnon = o.recAnon;
+        }
+        logWarn('BD cfg qn=' + this.qn + ' src=' + this.recSrc + ' anon=' + this.recAnon);
+      } catch (e) {}
+    },
+    saveCfg: function () {
+      const o = { qn: this.qn, recSrc: this.recSrc, recAnon: this.recAnon };
+      try {
+        mkdirp('/userdisk/bili_downloader');
+        writeTextAtomic(CFG_FILE, JSON.stringify(o));
+      } catch (e) {}
+      logWarn('BD cfg saved ' + JSON.stringify(o));
+    },
     nextSp: function () {
       if (this.spPage < 2) {
         this.spPage = this.spPage + 1;
@@ -1082,26 +1283,24 @@ export default {
       }
       this.finishSplash();
     },
-    checkSplash: function () {
-      const self = this;
+    checkSplash: async function () {
       try {
-        const r = sh('/bin/test -f ' + SPLASH_FILE);
-        if (r.ok) {
-          logWarn('BD splash skip (seen)');
+        const flag = await readText(SPLASH_FILE, 2000);
+        if (String(flag || '').trim() === SPLASH_VER) {
+          logWarn('BD splash skip (seen ' + SPLASH_VER + ')');
           return;
         }
       } catch (e) {
         logWarn('BD splash check err ' + ((e && e.message) || e));
       }
       this.splash = true;
-      this.spPage = 0;
       logWarn('BD splash show');
     },
     finishSplash: function () {
       this.splash = false;
       try {
         mkdirp(SPLASH_DIR);
-        writeTextAtomic(SPLASH_FILE, '1');
+        writeTextAtomic(SPLASH_FILE, SPLASH_VER);
       } catch (e) {
         logWarn('BD splash mark err ' + ((e && e.message) || e));
       }
@@ -1275,6 +1474,63 @@ export default {
       } else {
         this.say((done && done.message) || '下载失败');
       }
+    },
+    // 2026-11-29：一键下载全部分P；进度条显示「已完成 i / N」的聚合进度
+    startDlAll: async function (target) {
+      if (this.busy) {
+        this.say('已有下载在进行');
+        return;
+      }
+      const pages = (this.detail.pages || []).slice();
+      if (!pages.length) {
+        this.say('没有分P');
+        return;
+      }
+      this.busy = true;
+      this.dlAll = true;
+      this.dlAllTotal = pages.length;
+      this.dlDone = false;
+      this.dlJustDone = false;
+      this.dl = { phase: 'start', progress: 0.01, message: '开始批量下载 0/' + pages.length, target: target };
+      const self = this;
+      let okCount = 0;
+      for (let i = 0; i < pages.length; i++) {
+        const p = pages[i];
+        const t = newTask({
+          bvid: this.detail.bvid,
+          cid: p.cid,
+          page: p.page,
+          title: this.detail.title,
+          pageTitle: p.title,
+          owner: this.detail.ownerName,
+          ownerMid: this.detail.ownerMid,
+          cover: this.detail.cover,
+          duration: p.duration || this.detail.duration,
+          play: this.detail.play || 0,
+          danmaku: this.detail.danmaku || 0,
+          qn: this.qn,
+          target: target
+        });
+        this.dlId = t.id;
+        logWarn('BD all ' + (i + 1) + '/' + pages.length + ' cid=' + p.cid);
+        const done = await runTask(t, function (s) {
+          const base = i / pages.length;
+          self.dl = {
+            phase: s.phase,
+            progress: base + (Number(s.progress) || 0) / pages.length,
+            message: (i + 1) + '/' + pages.length + ' ' + (s.message || ''),
+            target: target
+          };
+        });
+        if (done && done.phase === 'done') okCount += 1;
+      }
+      this.busy = false;
+      this.dlAll = false;
+      this.dlDone = okCount > 0;
+      this.dlJustDone = target === 'loli' && okCount > 0;
+      this.dl = { phase: 'done', progress: 1, message: '已完成 ' + okCount + '/' + pages.length, target: target };
+      this.say('批量完成 ' + okCount + '/' + pages.length);
+      logWarn('BD all done ' + okCount + '/' + pages.length + ' target=' + target);
     },
     syncDl: function () {
       if (!this.dlId) return;
@@ -1790,7 +2046,7 @@ export default {
   top: 0;
   width: 100vw;
   height: 100vh;
-  background-color: #0F1114;
+  background-color: #000000;
 }
 
 .mainFull {
@@ -2207,7 +2463,12 @@ export default {
 }
 
 .spWm {
-  margin-bottom: 1.2vh;
+  width: 11.5vw;
+  height: 5.39vw;
+  flex-grow: 0;
+  flex-shrink: 0;
+  flex-basis: auto;
+  margin-bottom: 1.6vh;
 }
 
 .spTitle {
@@ -2300,4 +2561,82 @@ export default {
   padding-left: 1vw;
   padding-right: 1vw;
 }
+
+/* ===== 2026-11-29 构建 A 追加 ===== */
+.pallRow{flex-direction:row;align-items:center;margin-top:1.4vh;}
+.pallBtn{height:9vh;border-radius:4.5vh;background:#26282E;border-width:1px;border-style:solid;border-color:#3A3F48;justify-content:center;align-items:center;margin-right:1.6vw;padding-left:2vw;padding-right:2vw;}
+.pallTxt{font-size:1.7vw;color:#E9ECF0;}
+.dbtnTip{width:34vw;font-size:1.4vw;line-height:6.4vh;color:#9AA0A8;text-align:center;}
+.ssec{font-size:1.6vw;color:#FB7299;margin-top:2.2vh;margin-bottom:0.8vh;margin-left:1.2vw;}
+.scard{background-color:#15171C;border-radius:1.6vw;padding:1.2vw;margin-bottom:1vh;}
+.srow2{flex-direction:row;align-items:center;min-height:11vh;padding-top:0.6vh;padding-bottom:0.6vh;}
+.slabel2{font-size:1.9vw;color:#E9ECF0;width:18vw;}
+.sval{font-size:1.7vw;color:#9AA0A8;}
+.shint{font-size:1.45vw;line-height:6.4vh;color:#7C838C;margin-top:0.4vh;}
+.chip2{height:8.6vh;border-radius:4.3vh;background-color:#26282E;justify-content:center;align-items:center;padding-left:2vw;padding-right:2vw;margin-left:1vw;}
+.chip2On{background-color:#FB7299;}
+.chip2Txt{font-size:1.7vw;color:#C9CED6;}
+.chip2TxtOn{color:#FFFFFF;}
+.sbtn3{height:8.6vh;border-radius:4.3vh;background-color:#26282E;justify-content:center;align-items:center;padding-left:2.4vw;padding-right:2.4vw;margin-left:1vw;}
+.sbtn3Txt{font-size:1.7vw;color:#E9ECF0;}
+.sinner{width:92vw;padding-bottom:2vh;}
+.sfoot{height:3vh;}
+.spTxt2{width:80vw;font-size:1.85vw;line-height:8.4vh;color:#D7DBE1;text-align:center;margin-top:1vh;}
+.spNote{width:80vw;font-size:1.6vw;line-height:7.4vh;color:#8A929E;text-align:center;margin-top:1.2vh;}
+
+/* 2026-11-29 Build B：四个列表常驻，滚动位置互不影响 */
+.rows{flex-grow:1;flex-shrink:1;flex-basis:0px;position:relative;width:100%;}
+.hwAbs{position:absolute;left:0;top:0;width:100%;height:100%;}
+.hwOn{top:0;}
+.hwOff{top:200vh;}
+/* 详情页间距放松（原来过于紧凑） */
+.seclabel{margin-top:1.6vh;margin-bottom:0.8vh;}
+.ddesc{line-height:9.4vh;}
+.pitem{height:13vh;margin-bottom:0.6vh;}
+.relitem{margin-bottom:3vh;}
+.cmtTxt{line-height:8.6vh;}
+.dbody{padding-top:0.6vh;}
+
+/* 2026-11-29 设置页两列布局 */
+.swrap{flex-grow:1;flex-shrink:1;flex-basis:0px;}
+.scols{flex-direction:row;width:100%;padding-left:1.2vw;padding-right:1.2vw;padding-top:1vh;}
+.scol{flex-grow:1;flex-shrink:1;flex-basis:0px;margin-right:1.6vw;}
+.ssec{font-size:1.5vw;color:#FB7299;margin-top:1vh;margin-bottom:0.5vh;}
+.scard{background-color:#15171C;border-radius:1.4vw;padding:0.8vw 1.2vw;margin-bottom:0.8vh;}
+.srow2{flex-direction:row;align-items:center;height:9.4vh;}
+.slabel2{font-size:1.75vw;color:#E9ECF0;width:15vw;flex-shrink:0;}
+.sval{font-size:1.6vw;color:#9AA0A8;flex-shrink:1;}
+.sval2{font-size:1.5vw;color:#6E7580;}
+.shint{font-size:1.4vw;color:#7C838C;line-height:6vh;}
+.chip2{height:8vh;border-radius:4vh;background-color:#26282E;justify-content:center;align-items:center;padding-left:1.6vw;padding-right:1.6vw;margin-left:0.8vw;flex-shrink:0;}
+.chip2On{background-color:#FB7299;}
+.chip2Txt{font-size:1.6vw;color:#C9CED6;}
+.chip2TxtOn{color:#FFFFFF;}
+.sbtn3{height:8vh;border-radius:4vh;background-color:#26282E;justify-content:center;align-items:center;padding-left:2vw;padding-right:2vw;margin-left:0.8vw;flex-shrink:0;}
+.sbtn3Txt{font-size:1.6vw;color:#E9ECF0;}
+
+/* 2026-11-29 修正：设置模式收起列表容器 */
+.rowsOff{flex-grow:0;flex-shrink:0;flex-basis:auto;height:0px;}
+/* 启动页排版放松 */
+.spWm{width:10.5vw;height:4.92vw;flex-shrink:0;margin-bottom:1.2vh;}
+.spTitle{font-size:2.05vw;margin-bottom:1.8vh;}
+.spTxt2{width:82vw;font-size:1.85vw;line-height:9.6vh;color:#D7DBE1;text-align:center;margin-top:0.6vh;}
+.spNote2{width:82vw;font-size:1.75vw;line-height:8.6vh;color:#C9CED6;text-align:center;margin-top:1.4vh;}
+.spNote{width:82vw;font-size:1.55vw;line-height:7.4vh;color:#8A929E;text-align:center;margin-top:1.8vh;}
+.spBtn{margin-top:2.2vh;}
+
+/* 2026-11-29 修正 #14：去掉 scols 的二次横向 padding，两列用宽度分配 */
+.scols{flex-direction:row;width:100%;padding-left:0;padding-right:0;padding-top:1vh;}
+.scol{flex-grow:0;flex-shrink:0;flex-basis:auto;width:48.6vw;margin-right:0;}
+.scolL{margin-right:1vw;}
+.scolR{margin-right:0;}
+/* 详情页：区块之间再松一点 */
+.dbodyInner{padding-bottom:1.6vh;}
+.dhead{height:20vh;}
+.dtitle{margin-top:0.8vh;}
+.relitem{margin-bottom:3.4vh;}
+.pitem{margin-bottom:0.8vh;}
+.scol{flex-grow:1;flex-shrink:1;flex-basis:0px;width:auto;margin-right:0;}
+.scolL{margin-right:1vw;}
+.scolR{margin-right:0;}
 </style>

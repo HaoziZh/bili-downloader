@@ -6,6 +6,8 @@
 import { getClient, ensureMixin } from './session.js';
 import { buildSignedQuery } from './bili/wbi.js';
 import { normalizeImageUrl } from './imgurl.js';
+import { getJson as curlJson } from './curlapi.js';
+import { logWarn } from './storage.js';
 
 export function fmtCount(n) {
   const v = Number(n) || 0;
@@ -39,30 +41,42 @@ export function fmtTime(ts) {
 
 function signed(path, params, mixin) {
   const query = buildSignedQuery(params, mixin, Math.floor(Date.now() / 1000));
-  return getClient().request(path, query);
+  // 先用 /bin/curl 直连（浏览器头 + Cookie 罐里的 cookie 由 curlapi 自己拼），
+  // 失败再退回 jsapi.http —— space 端点对 jsapi 的 UA/TLS 指纹会 -352/412。
+  return curlJson('https://api.bilibili.com' + path + '?' + query, 'https://space.bilibili.com/' + (params && params.mid ? params.mid : ''))
+    .then(function (r) { return r; });
 }
 
-export async function fetchAuthor(mid) {
+export async function fetchAuthor(mid, fallback) {
   const m = Number(mid) || 0;
   if (!(m > 0)) return { ok: false, message: '缺少 mid' };
-  const mixin = await ensureMixin();
-  if (!mixin) return { ok: false, message: '签名密钥获取失败' };
-  const c = getClient();
-  const info = await signed('/x/space/wbi/acc/info', { mid: m, platform: 'web', web_location: 1550101 }, mixin);
-  if (!info.ok) return { ok: false, message: info.message || '作者信息获取失败' };
-  const d = info.data || {};
-  const rel = await c.request('/x/relation/stat', { vmid: m }, {});
+  const fb = fallback || {};
+  // 粉丝数/关注数：非 WBI 接口，curl 直连稳定
+  const rel = await curlJson('https://api.bilibili.com/x/relation/stat?vmid=' + m, 'https://space.bilibili.com/' + m);
   const fans = rel && rel.ok && rel.data ? Number(rel.data.follower) || 0 : 0;
+  // 空间信息：acc/info 对指纹/TLS 很敏感（-352 需 v_voucher），失败就用列表项兜底
+  let d = {};
+  let infoMsg = '';
+  const mixin = fb.name ? null : await ensureMixin();
+  if (mixin) {
+    const info = await signed('/x/space/wbi/acc/info', { mid: m, platform: 'web', web_location: 1550101 }, mixin);
+    if (info && info.ok) d = info.data || {};
+    else infoMsg = (info && info.message) || '作者信息获取失败';
+    if (infoMsg) logWarn('BD author info fallback ' + String(infoMsg).slice(0, 40));
+  }
+  const name = (typeof d.name === 'string' && d.name) || String(fb.name || '');
+  if (!name) return { ok: false, message: infoMsg || '作者信息获取失败' };
   return {
     ok: true,
     mid: m,
-    name: typeof d.name === 'string' ? d.name : '',
-    face: normalizeImageUrl(d.face || ''),
+    name: name,
+    face: normalizeImageUrl(d.face || fb.face || ''),
     sign: typeof d.sign === 'string' ? d.sign : '',
     level: Number(d.level) || 0,
     fans: fans,
     following: rel && rel.ok && rel.data ? Number(rel.data.following) || 0 : 0,
-    archiveCount: Number(d.archive_count) || 0
+    archiveCount: Number(d.archive_count) || 0,
+    partial: !d.name
   };
 }
 
@@ -73,11 +87,20 @@ export async function fetchAuthorVideos(mid, pn) {
   if (!(m > 0)) return { ok: false, message: '缺少 mid', items: [] };
   const mixin = await ensureMixin();
   if (!mixin) return { ok: false, message: '签名密钥获取失败', items: [] };
-  const res = await signed(
+  let res = await signed(
     '/x/space/wbi/arc/search',
     { mid: m, ps: 12, pn: page, order: 'pubdate', platform: 'web', web_location: 1550101 },
     mixin
   );
+  if (!res.ok) {
+    // 空间接口偶发风控（-352/412），隔 700ms 重试一次
+    await new Promise(function (r) { setTimeout(r, 700); });
+    res = await signed(
+      '/x/space/wbi/arc/search',
+      { mid: m, ps: 12, pn: page, order: 'pubdate', platform: 'web', web_location: 1550101 },
+      mixin
+    );
+  }
   if (!res.ok) return { ok: false, message: res.message || '投稿列表获取失败', items: [] };
   const d = res.data || {};
   const vlist = (d.list && d.list.vlist) || [];

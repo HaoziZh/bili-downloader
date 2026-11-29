@@ -107,7 +107,7 @@ export async function upsertEntry(entry) {
     }
   }
   if (found >= 0) list[found] = entry;
-  else list.push(entry);
+  else list.unshift(entry); // 2026-11-29：插到列表首位（原来是 push，用户反馈新视频总在最后）
   const text = pyDumps(list);
   const r = writeTextAtomic(LOLI_INDEX, text);
   return { ok: r.ok, total: list.length, bytes: text.length };
@@ -157,10 +157,10 @@ export function restartLoli() {
  * 唯一能让它重新读索引的路径是重启宿主（/usr/bin/miniapp）。
  *
  * 代价是本应用也会一起退出，所以这条命令做成**后台分离进程**：
- *   (kill -9 $(pidof miniapp); sleep 16; miniapp_cli start <loli> apps_bilis) &
+ *   (kill -9 $(pidof miniapp); sleep 5; miniapp_cli start <loli> apps_bilis) &
  * 宿主要在 ~13s 后由监督进程拉起来，16s 再拉起 LoliMedia 才稳。
  */
-export const LOLI_REOPEN_DELAY_S = 16;
+export const LOLI_REOPEN_DELAY_S = 5;
 export const LOLI_PAGE_NAME = 'apps_bilis';
 
 const REOPEN_SH = '/userdisk/bili_downloader/reopen.sh';

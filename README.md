@@ -4,8 +4,8 @@
 删除播放/直播/字幕/弹幕/互动视频，新增「取流 → 下载 → ffmpeg 本地合并 → 落盘/写索引」下载链路。
 
 - appid：`8001795325325326`
-- 版本：`1.0.1`（生产包 `8001795325325326.1_0_1.amr`，104795 B，`SHA256 4079429E71D4E4BB9AB00A0FBCE168622D7AC2BC8EC0AE83713F9205A2B49426`，`aiot-cli -q -p` 生成的 `.js.bin` 字节码包）
-- 设备：`YoudaoDictionaryPen-070`（RK3562 / 960×266 / 触摸屏 hyn_ts），adb 串号 `ME81900008901070`
+- 版本：`1.0.2`（生产包 `8001795325325326.1_0_2.amr`，大小与 SHA256 见文末「本轮产物」；`aiot-cli -q -p` 生成的 `.js.bin` 字节码包）
+- 目标设备：有道词典笔 Falcon 运行时（960×266 触摸屏，Buildroot 镜像）；仅在 1 台实机验证，未做多机型覆盖
 - 布局单位：全部 vw/vh（按 PStore 设计规范，无 px 正文尺寸）
 
 ## 目录结构
@@ -73,7 +73,7 @@ bili-downloader/
      `/userdisk/loli/datas/bili_local_videos.db`；`page` 用「该稿件已下载文件序号（0 起）」。
    - 本应用：`/userdisk/bili_downloader/<bvid>/<分P标题>.mp4` + 封面 + `index.json`。
 
-## 真机验证记录（2026-11-21，串号 ME81900008901070）
+## 真机验证记录（2026-11-21）
 
 - 数据层：`session ok=true mid=500740545`、`search video n=20`、`search author n=20`、
   `author fans=33643`、`authorVideos n=12`、`myinfo ok`、`myVideos n=12`、`favFolders n=28`、
@@ -113,7 +113,7 @@ home-index===topAppId===from 8001795325325326 change to 8001687764241349=isTopCh
 
 ```
 console(8001666679481944).warn.0: this.$page.loadOptions.contents==== {"text":"","placeholder":"输入关键词","maxlength":40,"autofocus":true}
-home-index===topAppId===from 8001795325325326 change to 8001666679481944=isTopChange=true
+home-index===topAppId===from 8001795325325326 change to <输入法appid>=isTopChange=true
 ```
 
 ### 下载进度条（2026-11-21 23:35 脚本自检，qn=16 / 第 4 分P）
@@ -190,12 +190,12 @@ cd D:\pen_programs\bili-downloader
 & 'C:\Users\48987\AppData\Roaming\npm\aiot-cli.cmd' -q -p
 
 $adb='C:\Program Files\scrcpy-win64-v3.3.3\adb.exe'
-& $adb -s ME81900008901070 push .\8001795325325326.1_0_1.amr /tmp/bdrel.amr
-& $adb -s ME81900008901070 shell "miniapp_cli install /tmp/bdrel.amr"
-& $adb -s ME81900008901070 shell "miniapp_cli start 8001795325325326"
+& $adb -s <设备串号> push .\8001795325325326.1_0_1.amr /tmp/bdrel.amr
+& $adb -s <设备串号> shell "miniapp_cli install /tmp/bdrel.amr"
+& $adb -s <设备串号> shell "miniapp_cli start 8001795325325326"
 
 # 日志（console.log 不落盘，只有 warn/error 落）
-& $adb -s ME81900008901070 shell "grep -a 'BD ' /userdata/applog/YD_PEN_APP.log | tail -n 30"
+& $adb -s <设备串号> shell "grep -a 'BD ' /userdata/applog/YD_PEN_APP.log | tail -n 30"
 ```
 
 ## 离线可用（个人主页）
@@ -277,6 +277,32 @@ kill -9 $(pidof miniapp)
 
 产物：`8001795325325326.1_0_1.amr`，104797 B，SHA256 `EC147C19742EB894247FACBF7658191DFE9D20F6FA59F48007F2FA67252AB92D`。
 
+## 1.0.2 变更（2026-11-29）
+
+按用户反馈逐条修复（共 19 项）：
+
+1. 下载完成后的详情页，封面下方固定显示小字：重启以刷新 LoliMedia 列表，重启后 5 秒自动打开。
+2. 删除搜索页「图文」分类，只保留「视频 / 作者」。
+3. 主页进入详情再返回，列表停在进入前的位置（各列表独立保留滚动偏移）。
+4. 设置页重做为两列卡片（下载 / 推荐 ｜ LoliMedia / 账号），去掉会被裁切的长文案。
+5. 详情页「重启 LoliMedia」按钮与自动打开延时统一改为 5 秒。
+6. 个人主页「下载」页优先使用本地已下载封面，断网也能看到全部已下载视频。
+7. 搜索结果末尾加「加载更多」（与主页一致，分页追加并去重）。
+8. 分P 列表下加「一键下载全部」，进度条按所有分P 聚合显示。
+9. 搜索 → 作者页 → 返回，回到原搜索页并停在原列表位置。
+10. 下载到 LoliMedia 的条目插入列表首位（此前追加到末尾）。
+11. 作者页投稿列表末尾同样加「加载更多」。
+12. 首页点刷新后列表回到最左侧第一位。
+13. 下载到「应用文件夹」完成后仍保留「下载到 LoliMedia」按钮，可再选一次。
+14. 修掉详情页右侧黑块（根因：内容区与外层重复的横向 padding）。
+15. 开屏引导改为单页：说明 LoliMedia 需重启刷新、5 秒后自动打开，并提示「部分功能未登录时不可用」；版本升级后首次启动会再显示一次。
+16. 推荐流默认不带登录态、不再上报观看历史相关字段（精简请求参数 + 匿名请求），设置里可选推荐源（网页版 / 手机版）与是否带登录态。
+17. 列表与作者页显示「播放量 · 上传日期」，详情页头部显示「播放量 · 时长 · 上传日期 · 分P 数」。
+18. 详情页排版放松（头部 20vh、简介行高 9.4vh、相关推荐间距 3.4vh）。
+19. 详情页背景改为纯黑。
+
+另：作者页对 B 站风控（-352 / 412）做了兜底——用列表项里的昵称/头像兜底显示，投稿拉取失败时提示稍后重试，避免整页空白。
+
 ## 已知限制与坑
 
 - **这台笔的 `1vh = 2.66px`（屏幕只有 266px 高）**：任何控件高度都必须按“实际像素 ÷ 2.66”折算。
@@ -318,7 +344,7 @@ kill -9 $(pidof miniapp)
 - **个人主页**：收藏夹条改成横向 scroller（28 个收藏夹可滑）；下载页封面改为优先远端 `archive.biliimg.com`，离线回退本地 `file://` 路径。
 - **设备清理**：删除测试下载（EZ / IN / AT 共 133MB）、`_probe` 探测目录与 LoliMedia 索引里的测试条目；保留 `hist.json`（搜索历史）。
 - **收藏夹间距**：`.favinner .chip` 是后代选择器，Weex 不支持（构建报 `Selector ... is not supported`），改为单独类 `.favChip`（`margin-right:0.9vw`），收藏夹横向列表间距才真正生效。
-- **本轮产物**：`8001795325325326.1_0_1.amr`，105469 B，SHA256 `0190FFDAD8C0738EE719E33D0B553C879930BEC139A8BB4481AB518181D59397`（-q 正式包，含扫码登录 / 退出登录 / 重启刷新 / 详情页重启按钮；已装机冷启动验证：`BD mounted` → `BD cred none`（当前处于已退出登录状态）→ `BD list 20`）。
+- **本轮产物**：`8001795325325326.1_0_2.amr`，108998 B，SHA256 `67552859D82730A54A699F68CB859B9D8E9D1DE00AE768204161E19CDBF1B64C`（`aiot-cli -q -p` 正式包，含 1.0.2 的 19 项修复；已装机冷启动验证 `BD mounted` → `BD splash skip (seen v2)` → `BD list 20`）。
 
 ### 2026-11-22 01:25–01:33 收尾修的三处
 
