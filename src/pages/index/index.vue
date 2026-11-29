@@ -217,7 +217,7 @@
                 <div v-if="loggedIn" class="sbtn3" @click="doLogout"><text class="sbtn3Txt">退出登录</text></div>
                 <div class="sbtn3" @click="reloadLogin"><text class="sbtn3Txt">刷新</text></div>
                 <div class="grow"></div>
-                <text class="sval2">v1.0.2</text>
+                <text class="sval2">v1.0.3</text>
               </div>
             </div>
           </div>
@@ -583,6 +583,7 @@ export default {
   
 
     this.boot();
+
 
 
 
@@ -2723,4 +2724,5 @@ export default {
 .scolL{margin-right:1vw;}
 .scolR{margin-right:0;}
 .dbtnTip{width:34vw;font-size:1.4vw;line-height:7.2vh;color:#9AA0A8;text-align:center;margin-top:1.2vh;}
+.scolR{margin-right:1.6vw;}
 </style>
