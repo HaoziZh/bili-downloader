@@ -2,7 +2,7 @@
   "name": "bili-downloader",
   "appName": "bili 下载器",
   "appid": "8001795325325326",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "icon": "icon.png",
   "quickjs": {
     "version": "20200705",

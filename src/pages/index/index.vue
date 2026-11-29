@@ -232,9 +232,10 @@
               <div v-if="!dlDone" class="dbtnSub" @click="startDl('app')"><text class="dbtnSubTxt">下载到应用文件夹</text></div>
               <div v-if="dlDone && dl && dl.target === 'loli'" class="dbtnMain" @click="openLoli"><text class="dbtnMainTxt">打开 LoliMedia</text></div>
               <div v-if="dlDone && (!dl || dl.target !== 'loli')" class="dbtnMain" @click="startDl('loli')"><text class="dbtnMainTxt">下载到 LoliMedia</text></div>
-              <div v-if="dlDone" class="dbtnSub" @click="openLoliDir"><text class="dbtnSubTxt">查看下载位置</text></div>
-              <div v-if="dlDone && dl && dl.target === 'loli'" class="dbtnReload" @click="doReloadLoli"><text class="dbtnReloadTxt">重启刷新列表</text></div>
-              <text v-if="dlDone" class="dbtnTip">重启以刷新 LoliMedia 列表，重启后 5 秒自动打开 LoliMedia</text>
+              <div v-if="dlDone && (!dl || dl.target !== 'loli')" class="dbtnSub" @click="openLoliDir"><text class="dbtnSubTxt">查看下载位置</text></div>
+              <div v-if="dlDone && dl && dl.target === 'loli'" class="dbtnReload" @click="doReloadLoli"><text class="dbtnReloadTxt">重启词典笔刷新列表</text></div>
+              <text v-if="dlDone && dl && dl.target === 'loli'" class="dbtnTip">重启后 5 秒自动打开 LoliMedia</text>
+              <text v-if="dlDone && (!dl || dl.target !== 'loli')" class="dbtnTip">已保存到应用文件夹，可在「个人主页 - 下载」里离线观看</text>
               <div v-if="dl && dl.phase !== 'done'" class="dprog">
                 <div class="dprogTrack"><div class="dprogFill" :style="dlFillStyle"></div></div>
                 <text class="dprogTxt">{{ dl.message }}</text>
@@ -398,6 +399,8 @@ const ICO = { wordmark: icWordmark, logo: icLogo, video: icVideo, search: icSear
 const LOLI_APPID = '8001687764241349';
 const LOLI_PAGE = 'apps_bilis';
 const HIST_DIR = '/userdisk/bili_downloader';
+const AUTHOR_CACHE_DIR = HIST_DIR;
+const AUTHOR_CACHE_MS = 10 * 60 * 1000;
 const HIST_FILE = '/userdisk/bili_downloader/hist.json';
 
 function envNum(k, def) {
@@ -580,6 +583,10 @@ export default {
   
 
     this.boot();
+
+
+
+
     this.checkSplash();
 
 
@@ -992,12 +999,33 @@ export default {
       this.dlJustDone = false;
       this.replies = [];
       this.related = [];
-      this.detail = { title: '加载中…', cover: '', ownerName: '', ownerFace: '', ownerMid: '', desc: '', pages: [], subText: '', statText: '', replyText: '' };
+      this.detail = { bvid: bvid, title: '加载中…', cover: '', ownerName: '', ownerFace: '', ownerMid: '', desc: '', pages: [], subText: '', statText: '', replyText: '' };
+      // 先用本地已下载记录占位：离线也能看到视频主页
+      const loc = await this.findLocal(bvid);
+      if (loc) {
+        this.detail = {
+          bvid: bvid,
+          title: loc.title || bvid,
+          cover: loc.cover || '',
+          ownerName: loc.author || '',
+          ownerFace: '',
+          ownerMid: String(loc.authorMid || ''),
+          desc: '',
+          pages: [],
+          duration: loc.duration || 0,
+          subText: '本地已下载' + (loc.duration ? (' · 时长 ' + fmtDur(Number(loc.duration) || 0)) : ''),
+          statText: '',
+          replyText: ''
+        };
+        this.dlDone = true;
+        this.dl = { phase: 'done', progress: 1, target: loc.target, message: loc.target === 'loli' ? '已下载到 LoliMedia' : '已下载到应用文件夹' };
+        logWarn('BD detail local hit target=' + loc.target + ' title=' + String(loc.title || '').slice(0, 12));
+      }
       try {
         const r = await fetchDetail(bvid);
         if (!r.ok) {
           logWarn('BD detail fail ' + (r.message || ''));
-          this.say('详情获取失败：' + (r.message || ''));
+          this.say(loc ? '离线：显示本地已下载信息' : ('详情获取失败：' + (r.message || '')));
           return;
         }
         this.curCid = Number(cid) || r.cid;
@@ -1048,20 +1076,46 @@ export default {
       this.say('已选 P' + p.page);
       this.checkExisting();
     },
+    // 在本地索引里找这个稿件（应用库 + LoliMedia 索引）
+    findLocal: async function (bvid) {
+      const key = String(bvid || '');
+      if (!key) return null;
+      try {
+        const idx = await readIndex();
+        for (let i = 0; i < idx.length; i++) {
+          const e = idx[i];
+          if (String(e.bvid) !== key) continue;
+          const f = String(e.videoFile || '');
+          if (!f) continue;
+          return { target: 'loli', title: e.title || '', author: e.author || '', authorMid: e.author_mid || '', cover: normalizeImageUrl(e.cover || ''), duration: 0, file: f };
+        }
+      } catch (e) {}
+      try {
+        const lib = await getLibrary();
+        for (let i = 0; i < lib.length; i++) {
+          const x = lib[i];
+          if (String(x.bvid) !== key) continue;
+          return { target: 'app', title: x.title || '', author: x.owner || '', authorMid: x.ownerMid || '', cover: fileSrc(x.coverFile) || normalizeImageUrl(x.cover || ''), duration: x.duration || 0, file: x.file || '' };
+        }
+      } catch (e) {}
+      return null;
+    },
     // 目标目录里已有成品时，把详情页切换成「已下载」状态
     checkExisting: async function () {
       if (!this.detail || !this.detail.bvid) return;
       const p = this.currentPage();
       const base = { bvid: this.detail.bvid, title: this.detail.title, pageTitle: p.title };
       let hit = null;
+      let tgt = '';
       try {
         hit = await existingOutput({ target: 'loli', bvid: base.bvid, title: base.title, pageTitle: base.pageTitle });
-        if (!hit) hit = await existingOutput({ target: 'app', bvid: base.bvid, title: base.title, pageTitle: base.pageTitle });
+        if (hit) tgt = 'loli';
+        if (!hit) { hit = await existingOutput({ target: 'app', bvid: base.bvid, title: base.title, pageTitle: base.pageTitle }); if (hit) tgt = 'app'; }
       } catch (e) {}
       if (hit) {
         this.dlDone = true;
-        this.dl = { phase: 'done', progress: 1, message: '已下载 ' + fmtBytes(hit.size) };
-        logWarn('BD detail exists size=' + hit.size);
+        this.dl = { phase: 'done', progress: 1, target: tgt, message: '已下载 ' + fmtBytes(hit.size) };
+        logWarn('BD detail exists size=' + hit.size + ' target=' + tgt);
       }
     },
     openAuthor: async function (mid, fbName, fbFace) {
@@ -1079,6 +1133,23 @@ export default {
       this.authorFrom = from;
       this.author = { mid: m, name: '加载中…', face: '', fansText: '', videosText: '' };
       this.authorItems = [];
+      const cacheFile = AUTHOR_CACHE_DIR + '/author_' + m + '.json';
+      let cached = null;
+      try {
+        const txt = await readText(cacheFile, 2500);
+        if (txt) cached = JSON.parse(txt);
+      } catch (e) {}
+      if (cached && cached.info) {
+        this.author = {
+          mid: m,
+          name: cached.info.name || (fbName || '作者'),
+          face: normalizeImageUrl(cached.info.face || fbFace || ''),
+          fansText: cached.info.fans ? (fmtCount(cached.info.fans) + ' 粉丝') : '',
+          videosText: cached.info.count ? (cached.info.count + ' 个投稿') : ''
+        };
+        if (cached.items && cached.items.length) this.authorItems = cached.items.map(this.fmtItem);
+        logWarn('BD author cache n=' + (cached.items ? cached.items.length : 0));
+      }
       try {
         const a = await fetchAuthor(m, { name: fbName, face: fbFace });
         if (a && a.ok) {
@@ -1094,12 +1165,23 @@ export default {
         }
         const v = await fetchAuthorVideos(m, 1);
         if (!v || !v.ok) {
-          this.emptyText = '暂时取不到投稿（B 站风控），稍后点「加载更多」重试';
           logWarn('BD author videos fail ' + ((v && v.message) || ''));
+          this.emptyText = (this.authorItems && this.authorItems.length)
+            ? '已显示上次结果，点「加载更多」可重试刷新'
+            : '暂时取不到投稿（B 站风控），稍后点「加载更多」重试';
         }
         if (v && v.ok) {
           this.authorItems = (v.items || []).map(this.fmtItem);
           if (!this.author.videosText && v.total) this.author.videosText = v.total + ' 个投稿';
+          try {
+            await mkdirp(AUTHOR_CACHE_DIR);
+            await writeTextAtomic(cacheFile, JSON.stringify({
+              info: { name: this.author.name, face: this.author.face, fans: (a && a.fans) || 0, count: (v && v.total) || 0 },
+              items: this.authorItems,
+              at: Date.now()
+            }));
+            logWarn('BD author cache saved n=' + this.authorItems.length);
+          } catch (e) {}
         }
       } catch (e) {
         this.say('作者页异常：' + ((e && e.message) || e));
@@ -2639,4 +2721,5 @@ export default {
 .scol{flex-grow:1;flex-shrink:1;flex-basis:0px;width:auto;margin-right:0;}
 .scolL{margin-right:1vw;}
 .scolR{margin-right:0;}
+.dbtnTip{width:34vw;font-size:1.4vw;line-height:7.2vh;color:#9AA0A8;text-align:center;margin-top:1.2vh;}
 </style>
