@@ -1,8 +1,8 @@
 {
   "name": "bili-downloader",
-  "appName": "bili 下载器",
+  "appName": "bili 下载器 (P5)",
   "appid": "8001795325325326",
-  "version": "1.0.4",
+  "version": "1.0.17",
   "icon": "icon.png",
   "quickjs": {
     "version": "20200705",

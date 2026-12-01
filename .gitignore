@@ -38,3 +38,8 @@ Thumbs.db
 
 # Python 运行时缓存
 __pycache__/
+
+# 构建产物（aiot-vue-cli 打包输出）
+*.amr
+.falcon_/
+libs/*.so

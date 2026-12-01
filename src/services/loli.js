@@ -8,7 +8,6 @@
 //   - 分隔符是 ", " 与 ": "（与 JSON.stringify 输出等价，可被 JSON.parse 解析）
 import { readText, writeTextAtomic, mkdirp, sh, q } from './shell.js';
 import { logWarn } from './storage.js';
-import globalModule from 'global';
 
 export const LOLI_INDEX = '/userdisk/loli/datas/bili_local_videos.db';
 export const LOLI_BILI_DIR = '/userdisk/Favorite/bili';
@@ -110,7 +109,13 @@ export async function upsertEntry(entry) {
   else list.unshift(entry); // 2026-11-29：插到列表首位（原来是 push，用户反馈新视频总在最后）
   const text = pyDumps(list);
   const r = writeTextAtomic(LOLI_INDEX, text);
-  return { ok: r.ok, total: list.length, bytes: text.length };
+  if (r.ok) return { ok: true, total: list.length, bytes: text.length };
+  // 二次核验：mv/spawn 的返回值偶尔骗人（P5 真机踩过：UI 报「写入索引失败」
+  // 但 LoliMedia 里明明看得到）。文件里确实有这条就算成功。
+  const back = await readText(LOLI_INDEX);
+  const hit = back && entry.videoFile && String(back).indexOf(entry.videoFile) >= 0;
+  logWarn('upsertEntry r.ok=false 但回读 ' + (hit ? '命中' : '未命中') + ' len=' + String(back || '').length);
+  return { ok: !!hit, total: list.length, bytes: text.length, verified: !!hit };
 }
 
 // 按文件存在性回收（效果与 LoliMedia 自己加载时一致；避免列表里挂空条目）

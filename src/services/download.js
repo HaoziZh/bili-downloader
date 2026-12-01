@@ -12,6 +12,14 @@ import { logWarn } from './storage.js';
 
 export const APP_DIR = '/userdisk/bili_downloader';
 
+// 断点追踪：每个阶段把「步名 + 时间」写到 /tmp/bd_step.txt（原生 writeFile，不起子进程）
+// 卡死时直接 cat 这个文件就知道停在哪一步。
+function trace(step) {
+  try {
+    writeText('/tmp/bd_step.txt', step + ' @' + Date.now());
+  } catch (e) {}
+}
+
 const tasks = {};
 
 function now() {
@@ -204,26 +212,48 @@ export async function runTask(t, onUpdate) {
 
     set(t, { phase: 'merge', message: '合并音视频…', progress: 0.85 });
     if (onUpdate) onUpdate(t);
-    const ff =
-      '/bin/ffmpeg -y -hide_banner -loglevel error -i ' +
-      q(vPath) +
-      ' -i ' +
-      q(aPath) +
-      ' -map 0:v:0 -map 1:a:0 -c copy -movflags +faststart ' +
-      q(mp4) +
-      ' > ' +
-      q(dir + '/.dl_ff.log') +
-      ' 2>&1; echo $? > ' +
-      q(dir + '/.dl_ff.rc');
-    sh(ff);
-    const frc = await rcOf(dir + '/.dl_ff.rc');
+    const ffLog = dir + '/.dl_ff.log';
+    const ffRc = dir + '/.dl_ff.rc';
+    // P5 的 ffmpeg 是 4.1.3（上游真机是 4.4.1），行为不一定一致 —— 逐级降级尝试。
+    const ffAttempts = [
+      '-map 0:v:0 -map 1:a:0 -c copy -movflags +faststart',
+      '-map 0:v:0 -map 1:a:0 -c copy',
+      '-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc',
+      '-map 0:0 -map 1:0 -c copy'
+    ];
+    let frc = 1;
+    for (let ai = 0; ai < ffAttempts.length; ai++) {
+      const ff =
+        '/bin/ffmpeg -y -hide_banner -loglevel error -i ' +
+        q(vPath) + ' -i ' + q(aPath) + ' ' + ffAttempts[ai] + ' ' + q(mp4) +
+        ' > ' + q(ffLog) + ' 2>&1; echo $? > ' + q(ffRc);
+      sh(ff);
+      frc = await rcOf(ffRc);
+      const sz = await statSize(mp4);
+      if (frc === 0 && sz > 0) {
+        logWarn('ffmpeg merge ok attempt=' + ai + ' size=' + sz);
+        break;
+      }
+      rmrf(ffRc);
+    }
     const msize = await statSize(mp4);
     if (frc !== 0 || !(msize > 0)) {
-      const log = await readText(dir + '/.dl_ff.log');
-      set(t, { phase: 'error', message: '合并失败：' + String(log || '').slice(0, 80) });
+      // 诊断：把输入实况留在盘上，别再清理（下次合并失败能直接查）
+      const dv = await statSize(vPath);
+      const da = await statSize(aPath);
+      sh('head -c 32 ' + q(vPath) + ' | od -An -tx1 > ' + q(dir + '/.dl_hex_v.txt') + ' 2>&1');
+      sh('head -c 32 ' + q(aPath) + ' | od -An -tx1 > ' + q(dir + '/.dl_hex_a.txt') + ' 2>&1');
+      sh('/bin/ls -l ' + q(vPath) + ' ' + q(aPath) + ' > ' + q(dir + '/.dl_ls.txt') + ' 2>&1');
+      const log = await readText(ffLog);
+      const hexv = await readText(dir + '/.dl_hex_v.txt');
+      logWarn('merge fail rc=' + frc + ' vSize=' + dv + ' aSize=' + da +
+        ' log=' + String(log || '').slice(0, 200) + ' hexv=' + String(hexv || '').slice(0, 60));
+      set(t, { phase: 'error', message: '合并失败：' + (String(log || '').trim().slice(0, 70) || ('rc=' + frc)) });
+      if (onUpdate) onUpdate(t);
       return t;
     }
 
+    trace('merge_ok size=' + msize);
     set(t, { phase: 'cover', message: '下载封面…', progress: 0.92 });
     if (onUpdate) onUpdate(t);
     if (t.cover) {
@@ -236,6 +266,7 @@ export async function runTask(t, onUpdate) {
       }
     }
 
+    trace('cover_ok');
     set(t, { phase: 'index', message: '写入索引…', progress: 0.96 });
     if (onUpdate) onUpdate(t);
     if (t.target === 'loli') {
@@ -267,7 +298,9 @@ export async function runTask(t, onUpdate) {
         time: now(),
         title: t.title
       });
+      trace('index_write_start');
       const r = await loli.upsertEntry(entry);
+      trace('index_write_done ok=' + r.ok);
       if (!r.ok) {
         set(t, { phase: 'error', message: '写 LoliMedia 索引失败' });
         return t;
@@ -294,17 +327,18 @@ export async function runTask(t, onUpdate) {
       });
     }
 
-    rmrf(vPath);
-    rmrf(aPath);
-    rmrf(vRc);
-    rmrf(aRc);
-    rmrf(dir + '/.dl_v.log');
-    rmrf(dir + '/.dl_a.log');
-    rmrf(dir + '/.dl_c.log');
-    rmrf(dir + '/.dl_c.rc');
-    rmrf(dir + '/.dl_ff.log');
-    rmrf(dir + '/.dl_ff.rc');
+    trace('cleanup_start');
+    // 收尾清理：合成一条命令（每次 execShell 都是一次 spawn，少一次少一分卡死风险）
+    sh(
+      'rm -f ' +
+        [vPath, aPath, vRc, aRc, dir + '/.dl_v.log', dir + '/.dl_a.log', dir + '/.dl_c.log',
+         dir + '/.dl_c.rc', dir + '/.dl_ff.log', dir + '/.dl_ff.rc',
+         dir + '/.dl_hex_v.txt', dir + '/.dl_hex_a.txt', dir + '/.dl_ls.txt']
+          .map(q)
+          .join(' ')
+    );
 
+    trace('cleanup_done');
     set(t, {
       phase: 'done',
       progress: 1,

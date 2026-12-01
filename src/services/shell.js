@@ -1,88 +1,103 @@
-// shell + 文件原语（真机实测结论，appid 8001795325325326 探针）：
-//   - global.Global().execShell(str) **同步阻塞**，返回 true/false，无 stdout
-//   - 用 `{ cmd ; echo $? > rc.txt ; } > log 2>&1 &` 可后台跑 curl，立即返回（24ms）
-//   - fs.readFile/stat 返回 Promise；fs 模块没有 writeFile
-//   - 写文本只能借 shell：echo '<base64>' | /bin/base64 -d > path（分块 >> 追加）
-//   - 设备有 /bin/curl /bin/base64 /bin/ffmpeg /bin/ffprobe /bin/mkdir /bin/rm /bin/mv
-import fsDefault from 'fs';
-import globalModule from 'global';
+// shell + 文件原语（P5 / RK3566 适配版）
+//
+// 与上游（X6/X7 Pro 固件）的区别 —— 都是真机实测结论：
+//   - P5 框架**没有 fs 模块**，也没有 X6 Pro 上那个 global.execShell；
+//     所以文件读写与命令执行全部下沉到随包分发的原生模块 `penio`
+//     （libs/libjsapi_penio.so：execShell / readFile / writeFile / fileExists / fileSize / listDir / mkdirp）。
+//   - execShell 语义不变：同步阻塞，返回 true/false，无 stdout。
+//   - 工具路径不同：P5 的 curl / ffmpeg / ffprobe / test 在 /usr/bin，
+//     /bin 下只有 busybox 那批（base64 / mkdir / rm / mv / sh / chmod / sleep）。
+//     这里统一走 TOOL 表，运行时探测，两种固件都能用。
+import * as penio from 'penio';
 
-let gInst = null;
-
-function g() {
-  if (!gInst) {
-    try {
-      gInst = new globalModule.Global();
-    } catch (e) {
-      gInst = null;
-    }
-  }
-  return gInst;
+function pick(primary, fallback) {
+  try {
+    if (penio.fileExists(primary)) return primary;
+  } catch (e) {}
+  return fallback;
 }
+
+export const TOOL = {
+  curl: pick('/usr/bin/curl', '/bin/curl'),
+  ffmpeg: pick('/usr/bin/ffmpeg', '/bin/ffmpeg'),
+  ffprobe: pick('/usr/bin/ffprobe', '/bin/ffprobe'),
+  test: pick('/usr/bin/test', '/bin/test'),
+  sh: '/bin/sh',
+  base64: '/bin/base64',
+  mkdir: '/bin/mkdir',
+  rm: '/bin/rm',
+  mv: '/bin/mv',
+  chmod: '/bin/chmod',
+  sleep: '/bin/sleep',
+  miniappCli: pick('/usr/bin/miniapp_cli', '/bin/miniapp_cli')
+};
 
 // shell 单引号安全包裹（内部单引号转义成 '\''）
 export function q(s) {
   return "'" + String(s == null ? '' : s).replace(/'/g, "'\\''") + "'";
 }
 
+// 工具路径集中修正：上游代码里散落着一堆写死的 /bin/curl、/bin/ffmpeg、/bin/test…
+// P5 上这些在 /usr/bin（/bin/test 干脆没有），所有命令都过 sh()，
+// 在这里统一改写一次，比逐个文件改字符串安全得多。
+const PATH_FIX = [
+  ['/bin/curl', TOOL.curl],
+  ['/bin/ffmpeg', TOOL.ffmpeg],
+  ['/bin/ffprobe', TOOL.ffprobe],
+  ['/bin/test', TOOL.test],
+  ['/bin/miniapp_cli', TOOL.miniappCli]
+];
+
+export function fixCmd(cmd) {
+  let s = String(cmd == null ? '' : cmd);
+  for (let i = 0; i < PATH_FIX.length; i++) {
+    const from = PATH_FIX[i][0];
+    const to = PATH_FIX[i][1];
+    if (from !== to && s.indexOf(from) >= 0) s = s.split(from).join(to);
+  }
+  return s;
+}
+
 // 同步执行，返回 { ok, ms }
 export function sh(cmd) {
   const t0 = Date.now();
-  const inst = g();
-  if (!inst || typeof inst.execShell !== 'function') return { ok: false, ms: 0, err: 'no-execShell' };
-  let r = false;
+  let ok = false;
   try {
-    r = inst.execShell(cmd);
+    ok = penio.execShell(fixCmd(cmd)) === true;
   } catch (e) {
     return { ok: false, ms: Date.now() - t0, err: (e && e.message) || 'throw' };
   }
-  return { ok: r === true, ms: Date.now() - t0 };
+  return { ok: ok, ms: Date.now() - t0 };
 }
 
 export function mkdirp(dir) {
-  return sh('/bin/mkdir -p ' + q(dir));
+  try {
+    return { ok: penio.mkdirp(dir) === true };
+  } catch (e) {
+    return { ok: false, err: (e && e.message) || 'mkdirp' };
+  }
 }
 
 export function rmrf(path) {
-  return sh('/bin/rm -rf ' + q(path));
+  return sh(TOOL.rm + ' -rf ' + q(path));
 }
 
 export function exists(path) {
   try {
-    const inst = g();
-    if (inst && typeof inst.fileExists === 'function') return inst.fileExists(path) === true;
-  } catch (e) {}
-  return false;
+    return penio.fileExists(path) === true;
+  } catch (e) {
+    return false;
+  }
 }
 
+// 读文本：原生直读（同步），仍包成 Promise 保持调用方契约
 export function readText(path, timeoutMs) {
   return new Promise(function (resolve) {
-    let settled = false;
-    const limit = timeoutMs || 3000;
-    const guard = setTimeout(function () {
-      if (settled) return;
-      settled = true;
-      resolve(null);
-    }, limit);
-    const finish = function (v) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(guard);
-      resolve(v);
-    };
     try {
-      const p = fsDefault.readFile(path);
-      if (p && p.then) {
-        p.then(function (d) {
-          finish(typeof d === 'string' ? d : d == null ? '' : String(d));
-        }).catch(function () {
-          finish(null);
-        });
-      } else {
-        finish(null);
-      }
+      const t = penio.readFile(path);
+      resolve(typeof t === 'string' ? t : null);
     } catch (e) {
-      finish(null);
+      resolve(null);
     }
   });
 }
@@ -90,23 +105,21 @@ export function readText(path, timeoutMs) {
 export function statSize(path) {
   return new Promise(function (resolve) {
     try {
-      const p = fsDefault.stat(path);
-      if (p && p.then) {
-        p.then(function (st) {
-          if (!st) return resolve(-1);
-          if (typeof st.size === 'number') return resolve(st.size);
-          if (typeof st === 'number') return resolve(st);
-          resolve(-1);
-        }).catch(function () {
-          resolve(-1);
-        });
-      } else {
-        resolve(-1);
-      }
+      const n = penio.fileSize(path);
+      resolve(typeof n === 'number' ? n : -1);
     } catch (e) {
       resolve(-1);
     }
   });
+}
+
+export function listDir(path) {
+  try {
+    const a = penio.listDir(path);
+    return Array.isArray(a) ? a : [];
+  } catch (e) {
+    return [];
+  }
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -148,32 +161,15 @@ export function base64(str) {
   return out;
 }
 
-// 文本落盘：分块 base64 解码追加（单条 shell 命令 ≤ CHUNK*4/3 字符，避免命令行过长）
-const CHUNK = 6000;
-
+// 文本落盘：原生 writeFile 一次写完（不再走 base64 + shell 分块）
 export function writeText(path, text) {
-  const b64 = base64(text);
-  const head = '/bin/rm -f ' + q(path);
-  let cmd = head + ' ; ';
-  let i = 0;
-  let first = true;
-  while (i < b64.length) {
-    const part = b64.slice(i, i + CHUNK);
-    i += CHUNK;
-    cmd +=
-      'printf %s ' +
-      q(part) +
-      ' | /bin/base64 -d >> ' +
-      q(path) +
-      ' ; ';
-    if (cmd.length > 7000 || i >= b64.length) {
-      const r = sh(cmd);
-      if (!r.ok) return r;
-      cmd = '';
-      first = false;
-    }
+  const s = String(text == null ? '' : text);
+  try {
+    const ok = penio.writeFile(path, s) === true;
+    return ok ? { ok: true, bytes: s.length } : { ok: false, err: 'writeFile' };
+  } catch (e) {
+    return { ok: false, err: (e && e.message) || 'writeFile' };
   }
-  return { ok: true, bytes: b64.length, first: first };
 }
 
 // 文本落盘（先写临时文件再 mv，避免 LoliMedia/我们自己读到半截）
@@ -181,7 +177,15 @@ export function writeTextAtomic(path, text) {
   const tmp = path + '.tmp';
   const r = writeText(tmp, text);
   if (!r.ok) return r;
-  return sh('/bin/mv -f ' + q(tmp) + ' ' + q(path));
+  const mv = sh(TOOL.mv + ' -f ' + q(tmp) + ' ' + q(path));
+  if (mv.ok) return r;
+  // mv 没成功（子进程 spawn 失败/被杀）时兜底：直接写目标文件，幂等
+  const r2 = writeText(path, text);
+  if (r2.ok) {
+    rmrf(tmp);
+    return r2;
+  }
+  return { ok: false, err: 'mv-fail:' + String(mv.err || mv.ok) };
 }
 
 export function nowMs() {

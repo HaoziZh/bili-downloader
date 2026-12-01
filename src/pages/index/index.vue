@@ -945,6 +945,24 @@ export default {
         this.say('输入法不可用：' + r.error);
       }
     },
+    // P5：<input> 原生控件的事件（有道原生输入法走这里）
+    onKwInput: function (e) {
+      let v = '';
+      if (typeof e === 'string') v = e;
+      else if (e && typeof e.value === 'string') v = e.value;
+      else if (e && e.detail && typeof e.detail.value === 'string') v = e.detail.value;
+      else if (e && e.target && typeof e.target.value === 'string') v = e.target.value;
+      this.keyword = v;
+      try {
+        writeTextAtomic('/tmp/bd_ime.txt', 'input len=' + v.length + ' val=' + v);
+      } catch (err) {}
+    },
+    onKwConfirm: function (e) {
+      try {
+        writeTextAtomic('/tmp/bd_ime.txt', 'confirm keyword=' + String(this.keyword) + ' ev=' + (typeof e));
+      } catch (err) {}
+      if (this.keyword) this.doSearch();
+    },
     noopTap: function () {},
     clearSearch: function () {
       this.keyword = '';
@@ -1847,6 +1865,16 @@ export default {
 .sboxTxt {
   font-size: 1.9vw;
   color: #8A929E;
+}
+
+/* P5：原生输入框（有道的输入法是系统级的，点它才弹） */
+.sboxInput {
+  flex: 1;
+  height: 13vh;
+  font-size: 1.9vw;
+  color: #E8ECF1;
+  background-color: transparent;
+  padding-left: 0;
 }
 
 .sbtn {
