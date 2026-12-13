@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="app">
     <div v-if="mode !== 'detail'" class="nav">
       <div class="navBtn" :class="mode === 'browse' ? 'navBtnOn' : 'navBtnOff'" @click="goBrowse">
@@ -72,24 +72,43 @@
 
       <div class="body" :class="mode === 'detail' ? 'bodyFull' : ''">
 
-        <div v-if="mode === 'search' && !searched" class="histWrap">
+        <div v-if="mode === 'search' && !searched" class="histWrap" :style="{ opacity: an.view, transform: 'translateY(' + ty.view + 'px)' }">
+          <div v-if="searchBusy" class="srchBusy">
+            <div class="ldDots">
+              <div v-for="d in dots" :key="d" class="ldDot" :style="dotStyle(d)"></div>
+            </div>
+            <text class="srchBusyTxt">{{ searchTip }}</text>
+            <div class="ldTrack"><div class="ldFill" :style="{ width: searchBar + '%' }"></div></div>
+            <text class="srchBusySub">正在连接 B 站，请稍候…</text>
+          </div>
+          <div v-else class="srchIdle">
+            <text v-if="emptyText" class="srchErr">{{ emptyText }}</text>
           <div class="histHead">
             <text class="histLabel">搜索历史</text>
             <div class="grow"></div>
             <div v-if="hist.length" class="histClear" @click="clearHist"><text class="histClearTxt">清空</text></div>
           </div>
-          <div v-for="h in hist" :key="h" class="histRow" @click="quickSearch(h)">
+          <div v-for="(h, hi) in hist" :key="h" class="histRow" :style="cardStyle(hi)" @click="quickSearch(h)">
             <text class="histTxt">{{ h }}</text>
           </div>
           <text v-if="!hist.length" class="emptyTxt">点上面搜索框，输入关键词开始搜索</text>
+          </div>
         </div>
 
-        <div class="rows" :class="mode === 'settings' ? 'rowsOff' : ''">
+        <div v-if="mode === 'search' && searched && searchBusy" class="srchBadge">
+          <div class="ldDots">
+            <div v-for="d in dots" :key="d" class="ldDot" :style="dotStyle(d)"></div>
+          </div>
+          <text class="srchBadgeTxt">{{ searchTip || '正在搜索…' }}</text>
+          <div class="srchBadgeBar"><div class="srchBadgeFill" :style="{ width: searchBar + '%' }"></div></div>
+        </div>
+
+        <div class="rows" :class="mode === 'settings' ? 'rowsOff' : ''" :style="{ opacity: an.view * ((mode === 'search' && searchBusy && searched) ? 0.45 : 1), transform: 'translateY(' + ty.view + 'px)' }">
           <!-- 首页：推荐（独立面板，保留自己的滚动位置） -->
           <div class="hwrap hwAbs" :class="(mode === 'browse' && tab === 'rcmd') ? 'hwOn' : 'hwOff'">
             <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
               <div class="hinner">
-                <div v-for="it in list" :key="it.key" class="vcard" @click="openItem(it)">
+                <div v-for="(it, i) in list" :key="it.key" class="vcard" :style="cardStyle(i)" @click="openItem(it)">
                   <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
                   <text class="vtitle">{{ it.title }}</text>
                   <text class="vmeta">{{ it.meta }}</text>
@@ -107,7 +126,7 @@
           <div class="hwrap hwAbs" :class="(mode === 'browse' && tab === 'hot') ? 'hwOn' : 'hwOff'">
             <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
               <div class="hinner">
-                <div v-for="it in hotList" :key="it.key" class="vcard" @click="openItem(it)">
+                <div v-for="(it, i) in hotList" :key="it.key" class="vcard" :style="cardStyle(i)" @click="openItem(it)">
                   <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
                   <text class="vtitle">{{ it.title }}</text>
                   <text class="vmeta">{{ it.meta }}</text>
@@ -125,7 +144,7 @@
           <div class="hwrap hwAbs" :class="(mode === 'search' && searched) ? 'hwOn' : 'hwOff'">
             <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
               <div class="hinner">
-                <div v-for="it in searchList" :key="it.key" class="vcard" :class="it.kind === 'author' ? 'vcardAuthor' : ''" @click="openItem(it)">
+                <div v-for="(it, i) in searchList" :key="it.key" class="vcard" :class="it.kind === 'author' ? 'vcardAuthor' : ''" :style="cardStyle(i)" @click="openItem(it)">
                   <image v-if="it.kind === 'author'" class="acover" :src="it.face || it.cover" :width="N.acw" :height="N.acw"></image>
                   <image v-else class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
                   <text class="vtitle" :class="it.kind === 'author' ? 'vtCenter' : ''">{{ it.title }}</text>
@@ -149,7 +168,7 @@
                   <text class="vtitle">{{ author.name }}</text>
                   <text class="vmeta">{{ author.fansText }}</text>
                 </div>
-                <div v-for="it in authorItems" :key="it.key" class="vcard" @click="openItem(it)">
+                <div v-for="(it, i) in authorItems" :key="it.key" class="vcard" :style="cardStyle(i + 1)" @click="openItem(it)">
                   <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
                   <text class="vtitle">{{ it.title }}</text>
                   <text class="vmeta">{{ it.meta }}</text>
@@ -166,7 +185,7 @@
           <div class="hwrap hwAbs" :class="mode === 'mine' ? 'hwOn' : 'hwOff'">
             <scroller class="hrow" scroll-direction="horizontal" show-scrollbar="false">
               <div class="hinner">
-                <div v-for="it in mineItems" :key="it.key" class="vcard" @click="openItem(it)">
+                <div v-for="(it, i) in mineItems" :key="it.key" class="vcard" :style="cardStyle(i)" @click="openItem(it)">
                   <image class="vcover" :src="it.cover" :width="N.cw" :height="N.ch"></image>
                   <text class="vtitle">{{ it.title }}</text>
                   <text class="vmeta">{{ it.meta }}</text>
@@ -179,33 +198,28 @@
 
         <div v-if="mode === 'settings'" class="swrap">
           <scroller class="sscroll" show-scrollbar="false">
-            <div class="scolFull">
-<div class="scard">
+<div class="scolFull" :style="{ opacity: an.settings, transform: 'translateY(' + ty.settings + 'px)' }">
+<div class="scard" :style="cardStyle(0)">
 <text class="scardT">下载</text>
 <div class="srow"><text class="slabel">清晰度</text><div class="schips"><div class="chip2" :class="qn === 80 ? 'chip2On' : ''" @click="setQn(80)"><text class="chip2Txt" :class="qn === 80 ? 'chip2TxtOn' : ''">1080P</text></div><div class="chip2" :class="qn === 64 ? 'chip2On' : ''" @click="setQn(64)"><text class="chip2Txt" :class="qn === 64 ? 'chip2TxtOn' : ''">720P</text></div><div class="chip2" :class="qn === 32 ? 'chip2On' : ''" @click="setQn(32)"><text class="chip2Txt" :class="qn === 32 ? 'chip2TxtOn' : ''">480P</text></div></div></div>
 <div class="srow"><text class="slabel">保存到</text><text class="sval">LoliMedia / 应用文件夹</text></div>
 </div>
-<div class="scard">
+<div class="scard" :style="cardStyle(1)">
 <text class="scardT">推荐</text>
 <div class="srow"><text class="slabel">推荐源</text><div class="schips"><div class="chip2" :class="recSrc === 'web' ? 'chip2On' : ''" @click="setRecSrc('web')"><text class="chip2Txt" :class="recSrc === 'web' ? 'chip2TxtOn' : ''">网页版</text></div><div class="chip2" :class="recSrc === 'mobile' ? 'chip2On' : ''" @click="setRecSrc('mobile')"><text class="chip2Txt" :class="recSrc === 'mobile' ? 'chip2TxtOn' : ''">手机版</text></div></div></div>
 <div class="srow"><text class="slabel">按账号推荐</text><div class="schips"><div class="chip2" :class="!recAnon ? 'chip2On' : ''" @click="toggleRecAnon"><text class="chip2Txt" :class="!recAnon ? 'chip2TxtOn' : ''">{{ recAnon ? '关' : '开' }}</text></div></div></div>
 </div>
-<div class="scard">
-<text class="scardT">界面帧率</text>
-<div class="srow"><text class="slabel">全局 60 帧</text><div class="grow"></div><text class="sval2">用「全局 60 帧」小程序</text></div>
-<text class="shint">本应用动画按 60Hz 驱动；要把整机锁到 60 帧，请用独立小程序「全局 60 帧」，它不会重启本应用，也不会打断下载</text>
-</div>
-<div class="scard">
+<div class="scard" :style="cardStyle(2)">
 <text class="scardT">LoliMedia</text>
 <div class="srow"><text class="slabel">列表不刷新</text><div class="schips"><div class="sbtn3" @click="doReloadLoli"><text class="sbtn3Txt">重启刷新</text></div></div></div>
 <text class="shint">共用一个后台进程，重启宿主后 5 秒自动打开</text>
 </div>
-<div class="scard">
+<div class="scard" :style="cardStyle(3)">
 <text class="scardT">账号</text>
 <div class="srow"><text class="slabel">状态</text><text class="sval">{{ loggedIn ? (me.name || '已登录') : '未登录（仅可浏览 480P）' }}</text></div>
-<div class="srow"><div v-if="!loggedIn" class="sbtn3" @click="openQr"><text class="sbtn3Txt">扫码登录</text></div><div v-if="loggedIn" class="sbtn3" @click="doLogout"><text class="sbtn3Txt">退出登录</text></div><div class="sbtn3" @click="reloadLogin"><text class="sbtn3Txt">刷新状态</text></div><div class="grow"></div><text class="sval2">v1.0.8</text></div>
+<div class="srow"><div v-if="!loggedIn" class="sbtn3" @click="openQr"><text class="sbtn3Txt">扫码登录</text></div><div v-if="loggedIn" class="sbtn3" @click="doLogout"><text class="sbtn3Txt">退出登录</text></div><div class="sbtn3" @click="reloadLogin"><text class="sbtn3Txt">刷新状态</text></div><div class="grow"></div><text class="sval2">v1.1.0</text></div>
 </div>
-<div class="scard">
+<div class="scard" :style="cardStyle(4)">
 <text class="scardT">诊断</text>
 <div class="srow"><div class="sbtn3" @click="openLog"><text class="sbtn3Txt">查看运行日志</text></div><div class="sbtn3" @click="doCleanJunk"><text class="sbtn3Txt">清中间文件</text></div><div class="grow"></div></div>
 </div>
@@ -226,8 +240,15 @@
               <text v-if="dlDone && dl && dl.target === 'loli'" class="dbtnTip">重启后 5 秒自动打开 LoliMedia</text>
               <text v-if="dlDone && (!dl || dl.target !== 'loli')" class="dbtnTip">已保存到应用文件夹，可在「个人主页 - 下载」里离线观看</text>
               <div v-if="dl && dl.phase !== 'done'" class="dprog">
-                <div class="dprogTrack"><div class="dprogFill" :style="dlFillStyle"></div></div>
-                <text class="dprogTxt">{{ dl.message }}</text>
+                <div class="dprogTrack">
+                  <div class="dprogFill" :style="dlFillStyle"></div>
+                  <div v-if="dl.phase === 'download'" class="dprogShine" :style="dlShineStyle"></div>
+                </div>
+                <div class="dprogMeta">
+                  <text class="dprogTxt">{{ dlPhaseText }}</text>
+                  <text v-if="dlSizeText" class="dprogNum">{{ dlSizeText }}</text>
+                </div>
+                <text v-if="dlSpeedText" class="dprogSpeed">{{ dlSpeedText }}</text>
               </div>
             </div>
           </div>
@@ -283,7 +304,7 @@
             </div>
             <scroller class="cmtBody" show-scrollbar="false">
               <div class="cmtBodyInner">
-                <div v-for="(c, i) in cmtAll" :key="i" class="cmt">
+                <div v-for="(c, i) in cmtAll" :key="c.id || i" class="cmt" :style="cmtStyle(i)">
                   <text class="cmtName">{{ c.name }}</text>
                   <text class="cmtTxt">{{ c.text }}</text>
                   <div v-if="c.pics && c.pics.length" class="cmtPics">
@@ -553,10 +574,20 @@ export default {
       cmtPage: 1,
       cmtMoreBusy: false,
       cmtAll: [],
+      cmtBvid: '',
       cmtEmpty: '',
       toastAn: 1,
-      an: { detail: 1, cmt: 1, log: 1, qr: 1, zoom: 1 },
-      ty: { detail: 0, cmt: 0, log: 0, qr: 0, zoom: 0 },
+      an: { detail: 1, cmt: 1, log: 1, qr: 1, zoom: 1, view: 1, settings: 1 },
+      ty: { detail: 0, cmt: 0, log: 0, qr: 0, zoom: 0, view: 0, settings: 0 },
+      stg: 1,
+      cmtStg: 1,
+      searchBusy: false,
+      searchTip: '',
+      searchBar: 6,
+      pulse: 0,
+      dots: [0, 1, 2],
+      dlShown: 0,
+      shimmer: 0,
       zoomSrc: '',
       curCid: 0,
       dl: null,
@@ -607,9 +638,52 @@ export default {
       return all.slice(start, start + size);
     },
     dlFillStyle: function () {
-      const p = this.dl && this.dl.progress ? Math.round(this.dl.progress * 100) : 0;
+      const p = Math.max(0, Math.min(100, Math.round(Number(this.dlShown) || 0)));
       return { width: p + '%' };
+    },
+    dlShineStyle: function () {
+      const left = Math.round((Number(this.shimmer) || 0) * 22);
+      return { left: left + 'vw' };
+    },
+    dlPhaseText: function () {
+      const d = this.dl || {};
+      const m = String(d.message || '');
+      if (d.phase === 'download') {
+        const p = Math.max(0, Math.min(100, Math.round(Number(this.dlShown) || 0)));
+        return '下载中 ' + p + '%';
+      }
+      if (d.phase === 'resolve') return '获取播放地址…';
+      if (d.phase === 'probe') return '探测文件大小…';
+      if (d.phase === 'merge') return '合并音视频…';
+      if (d.phase === 'cover') return '下载封面…';
+      if (d.phase === 'index') return '写入索引…';
+      if (d.phase === 'start') return '准备下载…';
+      return m || '处理中…';
+    },
+    dlSizeText: function () {
+      const d = this.dl || {};
+      const done = Number(d.doneBytes) || 0;
+      const total = Number(d.totalBytes) || 0;
+      if (done <= 0 && total <= 0) return '';
+      if (total > 0) return '已下 ' + fmtBytes(done) + ' / 共 ' + fmtBytes(total);
+      return '已下 ' + fmtBytes(done);
+    },
+    dlSpeedText: function () {
+      const d = this.dl || {};
+      if (d.phase !== 'download') return '';
+      const sp = Number(d.speed) || 0;
+      if (sp <= 0) return '';
+      return '速度 ' + fmtBytes(sp) + '/s';
     }
+  },
+  watch: {
+    // 列表从空变满时触发逐张入场（"加载更多"是追加，不重播，避免整屏闪）
+    list: function (v, o) { if (!o || !o.length) this.playStagger(); },
+    hotList: function (v, o) { if (!o || !o.length) this.playStagger(); },
+    searchList: function (v, o) { if (!o || !o.length) this.playStagger(); },
+    authorItems: function (v, o) { if (!o || !o.length) this.playStagger(); },
+    mineItems: function (v, o) { if (!o || !o.length) this.playStagger(); },
+    cmtAll: function (v, o) { if (!o || !o.length) this.playCmtStagger(); }
   },
   mounted: function () {
     logWarn('BD mounted');
@@ -621,6 +695,7 @@ export default {
     this.checkSplash();
 
 
+
   },
   onShow: function () {
     if (!this.dlId) return;
@@ -629,6 +704,12 @@ export default {
   beforeDestroy: function () {
     if (this.timer) clearInterval(this.timer);
     this.timer = 0;
+    if (this.shineTimer) clearTimeout(this.shineTimer);
+    this.shineTimer = 0;
+    if (this.pulseTimer) clearTimeout(this.pulseTimer);
+    this.pulseTimer = 0;
+    if (this.sbTimer) clearTimeout(this.sbTimer);
+    this.sbTimer = 0;
   },
   methods: {
     fmtItem: function (it) {
@@ -737,34 +818,82 @@ export default {
     },
     goBrowse: function () {
       this.mode = 'browse';
+      this.viewSwitch('view');
       if (!this.list.length) this.loadList();
+      else this.playStagger();
     },
     goSearch: function () {
+      this.playStagger();
       this.mode = 'search';
+      this.viewSwitch('view');
+      if (this.searchList.length) this.playStagger();
     },
     goSettings: function () {
       this.mode = 'settings';
       this.applySession();
+      this.playStagger();
+      this.viewSwitch('settings');
     },
     goMine: function () {
       this.mode = 'mine';
       this.mtab = 'uploads';
       this.loadMine();
+      this.viewSwitch('view');
     },
     closeMine: function () {
       this.mode = 'browse';
+      this.viewSwitch('view');
+      this.playStagger();
     },
     closeAuthor: function () {
       const back = this.authorFrom || this.srcMode || 'browse';
       this.mode = (back === 'author') ? 'browse' : back;
       this.tapLock = Date.now() + 300;
       logWarn('BD author back to ' + this.mode);
+      this.viewSwitch('view');
+      this.playStagger();
     },
     openCmt: function () {
       this.cmtOpen = true;
       this.animIn('cmt');
-      logWarn('BD cmt open n=' + this.cmtAll.length);
-      if (!this.cmtAll.length) this.loadCmt(1, false);
+      // 评论区必须跟视频绑定：换了视频就清空重拉，避免把上一个视频的评论显示出来
+      const bv = String(this.detail.bvid || '');
+      if (this.cmtBvid !== bv) {
+        this.cmtBvid = bv;
+        this.cmtAll = [];
+        this.replies = [];
+        this.cmtEmpty = '';
+        this.cmtPage = 1;
+        this.cmtTok = (this.cmtTok || 0) + 1;
+      }
+      logWarn('BD cmt open bvid=' + bv + ' n=' + this.cmtAll.length);
+      this.playCmtStagger();
+      if (!this.cmtAll.length) {
+        if (Number(this.detail.aid)) {
+          this.loadCmt(1, false);
+        } else {
+          // 详情还没回来（或本地占位）：aid 未就绪，等一下再拉，避免用 oid=0 拉到别的数据
+          this.cmtEmpty = '正在读取视频信息…';
+          const self2 = this;
+          let tries = 0;
+          const tick = function () {
+            tries++;
+            if (!self2.cmtOpen) return;
+            if (String(self2.detail.bvid || '') !== bv) return;
+            if (Number(self2.detail.aid)) {
+              self2.cmtEmpty = '';
+              self2.loadCmt(1, false);
+              return;
+            }
+            if (tries >= 12) {
+              self2.cmtEmpty = '拿不到视频信息，稍后重试';
+              return;
+            }
+            setTimeout(tick, 400);
+          };
+          setTimeout(tick, 400);
+        }
+      }
     },
     closeCmt: function () {
       const self = this;
@@ -774,9 +903,19 @@ export default {
       const self = this;
       if (this.cmtMoreBusy) return;
       this.cmtMoreBusy = true;
+      // 换视频后旧请求可能还在路上：用 token + aid 双重校验，晚到的响应直接丢弃
+      const aid = Number(this.detail.aid) || 0;
+      const bvid = String(this.detail.bvid || '');
+      const tok = (this.cmtTok || 0) + 1;
+      this.cmtTok = tok;
       this.cmtEmpty = append ? this.cmtEmpty : '';
       try {
-        const r = await fetchReplies(this.detail.aid || 0, pn, 20);
+        const r = await fetchReplies(aid, pn, 20);
+        if (this.cmtTok !== tok || (Number(this.detail.aid) || 0) !== aid || String(this.detail.bvid || '') !== bvid || this.cmtBvid !== bvid) {
+          logWarn('BD cmt stale drop bvid=' + bvid + ' page=' + pn);
+          this.cmtMoreBusy = false;
+          return;
+        }
         logWarn('BD cmt page=' + pn + ' ok=' + (r && r.ok) + ' n=' + ((r && r.items) ? r.items.length : -1) + ' count=' + ((r && r.count) || 0));
         if (r && r.ok) {
           this.cmtPage = pn;
@@ -788,6 +927,7 @@ export default {
           this.cmtAll.forEach(function (c) { pics += (c.pics ? c.pics.length : 0); });
           logWarn('BD cmt pics=' + pics + ' total=' + this.cmtAll.length);
           if (r.count && this.detail) this.detail.replyText = fmtCount(r.count);
+          this.playCmtStagger();
           this.say('评论 ' + this.cmtAll.length + ' 条');
         } else {
           this.cmtEmpty = (r && r.message) ? ('评论加载失败：' + r.message) : '评论加载失败';
@@ -829,6 +969,127 @@ export default {
         self.ty[name] = Math.round(p * 16);
       }, function () { if (done) done(); });
     },
+    // 列表/面板整块淡入（opacity + translateY，Weex 上最稳的两条属性）
+    viewIn: function (name) {
+      const self = this;
+      if (!this.an || this.an[name] == null) return;
+      this.ty[name] = 12;
+      this.an[name] = 0.1;
+      tween(240, easeOutCubic, function (p) {
+        self.an[name] = 0.1 + 0.9 * p;
+        self.ty[name] = Math.round(12 * (1 - p));
+      }, function () { self.an[name] = 1; self.ty[name] = 0; });
+    },
+    // 面板切换：先淡出再淡入，避免内容硬切
+    viewSwitch: function (name) {
+      const self = this;
+      if (!this.an || this.an[name] == null) return;
+      tween(110, easeOutCubic, function (p) {
+        self.an[name] = 1 - 0.9 * p;
+        self.ty[name] = Math.round(p * 6);
+      }, function () { self.viewIn(name); });
+    },
+    // 卡片逐张入场：stg 从 0 跑到 1，每张按索引错开
+    playStagger: function () {
+      const self = this;
+      this.stg = 0;
+      tween(320, easeOutCubic, function (p) { self.stg = p; }, function () { self.stg = 1; });
+    },
+    // 追加项（加载更多）用软入场：前几张已经是不透明，只有新加的会淡入
+    playStaggerSoft: function () {
+      const self = this;
+      this.stg = 0.5;
+      tween(260, easeOutCubic, function (p) { self.stg = 0.5 + 0.5 * p; }, function () { self.stg = 1; });
+    },
+    playCmtStagger: function () {
+      const self = this;
+      this.cmtStg = 0;
+      tween(300, easeOutCubic, function (p) { self.cmtStg = p; }, function () { self.cmtStg = 1; });
+    },
+    cardStyle: function (i) {
+      const st = Number(this.stg);
+      const s = isFinite(st) ? st : 1;
+      const k = Math.max(0, Math.min(1, (s - (i || 0) * 0.16) / 0.7));
+      const e = easeOutCubic(k);
+      return { opacity: 0.12 + 0.88 * e, transform: 'translateY(' + Math.round(16 * (1 - e)) + 'px)' };
+    },
+    cmtStyle: function (i) {
+      const st = Number(this.cmtStg);
+      const s = isFinite(st) ? st : 1;
+      const k = Math.max(0, Math.min(1, (s - (i || 0) * 0.1) / 0.75));
+      const e = easeOutCubic(k);
+      return { opacity: 0.15 + 0.85 * e, transform: 'translateY(' + Math.round(10 * (1 - e)) + 'px)' };
+    },
+    // 搜索等待的三点跳动
+    dotStyle: function (d) {
+      const ph = ((Number(this.pulse) || 0) + (d || 0) * 0.3) % 1;
+      const k = ph < 0.5 ? ph * 2 : (1 - ph) * 2;
+      return { opacity: 0.3 + 0.7 * k, transform: 'translateY(' + Math.round(-1 - 3 * k) + 'px)' };
+    },
+    startPulse: function () {
+      const self = this;
+      if (this.pulseTimer) return;
+      const step = function () {
+        self.pulse = ((Number(self.pulse) || 0) + 0.06) % 1;
+        self.pulseTimer = setTimeout(step, 50);
+      };
+      this.pulseTimer = setTimeout(step, 50);
+    },
+    stopPulse: function () {
+      if (this.pulseTimer) { clearTimeout(this.pulseTimer); this.pulseTimer = 0; }
+      this.pulse = 0;
+    },
+    // 搜索等待条：慢慢爬到 92%，结果回来再补到 100%
+    startSearchBar: function () {
+      const self = this;
+      this.searchBar = 6;
+      if (this.sbTimer) clearTimeout(this.sbTimer);
+      const step = function () {
+        const cur = Number(self.searchBar) || 0;
+        const next = cur + Math.max(0.7, (92 - cur) * 0.06);
+        self.searchBar = next > 92 ? 92 : next;
+        if (self.searchBusy) self.sbTimer = setTimeout(step, 60);
+      };
+      this.sbTimer = setTimeout(step, 60);
+    },
+    stopSearchBusy: function () {
+      const self = this;
+      if (this.sbTimer) { clearTimeout(this.sbTimer); this.sbTimer = 0; }
+      this.searchBar = 100;
+      this.stopPulse();
+      setTimeout(function () {
+        self.searchBusy = false;
+        self.searchBar = 6;
+      }, 240);
+    },
+    // 进度条上的流动高光
+    startShine: function () {
+      const self = this;
+      if (this.shineTimer) return;
+      const step = function () {
+        self.shimmer = ((Number(self.shimmer) || 0) + 0.03) % 1;
+        self.shineTimer = setTimeout(step, 40);
+      };
+      this.shineTimer = setTimeout(step, 40);
+    },
+    stopShine: function () {
+      if (this.shineTimer) { clearTimeout(this.shineTimer); this.shineTimer = 0; }
+      this.shimmer = 0;
+    },
+    // 下载状态统一入口：进度条平滑跟随，顺便开/关高光
+    setDl: function (d) {
+      const self = this;
+      const prev = Number(this.dlShown) || 0;
+      const o = d || {};
+      const p = Math.max(0, Math.min(1, Number(o.progress) || 0)) * 100;
+      this.dl = o;
+      if (p < prev) this.dlShown = p;
+      tween(260, easeOutCubic, function (k) {
+        self.dlShown = prev + (p - prev) * k;
+      }, function () { self.dlShown = p; });
+      if (o.phase === 'download') this.startShine();
+      else this.stopShine();
+    },
     closeDetail: function () {
       this.tapLock = Date.now() + 400;
       const back = this.srcMode || this.detailFrom || 'browse';
@@ -836,8 +1097,18 @@ export default {
       this.mode = back;
       this.dlId = '';
       this.dl = null;
+      this.dlShown = 0;
       this.dlDone = false;
       this.cmtOpen = false;
+      this.cmtAll = [];
+      this.replies = [];
+      this.cmtEmpty = '';
+      this.cmtPage = 1;
+      this.cmtMoreBusy = false;
+      this.cmtTok = (this.cmtTok || 0) + 1;
+      this.stopShine();
+      this.viewSwitch('view');
+      this.playStagger();
     },
     // 搜索历史（落文件 /userdisk/bili_downloader/hist.json，最多 histMax 条，最近一次在最前）
     loadHist: async function () {
@@ -897,6 +1168,8 @@ export default {
     setTab: function (t) {
       if (this.tab === t) return;
       this.tab = t;
+      this.playStagger();
+      this.viewSwitch('view');
       logWarn('BD tab -> ' + t + ' rcmd=' + this.list.length + ' hot=' + this.hotList.length);
       if (t === 'hot' && !this.hotList.length) this.loadHot();
       else if (t === 'rcmd' && !this.list.length) this.loadList();
@@ -908,6 +1181,7 @@ export default {
     setMtab: function (t) {
       if (this.mtab === t) return;
       this.mtab = t;
+      this.playStagger();
       if (t === 'favs' && !this.favFolders.length) this.loadFavs();
       else this.fillMine();
     },
@@ -966,6 +1240,7 @@ export default {
       }
       this.feedEmptyText = this.list.length ? '' : '没有内容';
       this.emptyText = this.feedEmptyText;
+      this.playStagger();
       logWarn('BD list ' + this.list.length + ' via=' + tag + ' first=' + (this.list[0] ? this.list[0].title.slice(0, 12) : '-'));
       if (this.list.length) this.saveFeedCache(this.list);
       const want = this.recAnon !== false ? 'rcmd-anon' : 'rcmd-login';
@@ -1010,6 +1285,7 @@ export default {
       const mapped = (items || []).map(this.fmtItem);
       if (!append) {
         this.hotList = mapped;
+        this.playStagger();
         return;
       }
       const seen = {};
@@ -1058,6 +1334,7 @@ export default {
           });
           this.list = this.list.concat(add.map(this.fmtItem));
           this.feedPage = next;
+          if (add.length) this.playStaggerSoft();
           this.say('已追加 ' + add.length + ' 个视频');
         } else {
           this.say((r && (r.message || r.stage)) || '没有更多了');
@@ -1090,6 +1367,7 @@ export default {
           r.items.forEach(function (it) { if (!seen[it.key]) { seen[it.key] = 1; add.push(it); } });
           this.searchList = this.searchList.concat(add.map(this.fmtItem));
           this.searchPage = next;
+          if (add.length) this.playStaggerSoft();
           this.say('已追加 ' + add.length + ' 条');
         } else {
           this.say((r && (r.message || r.stage)) || '没有更多了');
@@ -1190,24 +1468,48 @@ export default {
         this.say('先输入关键词');
         return;
       }
-      this.emptyText = '搜索中…';
+      this.searched = false;
+      this.emptyText = '';
       this.searchList = [];
       this.searchPage = 1;
+      this.searchBusy = true;
+      this.searchTip = '正在搜索「' + this.keyword + '」';
+      this.startPulse();
+      this.startSearchBar();
+      this.viewSwitch('view');
+      // 状态栏上的提示至少显示 700ms：网络太快时也要让用户看到「正在搜索」
+      const t0 = Date.now();
+      const MIN_BUSY = 700;
+      const hold = function (fn) {
+        const left = MIN_BUSY - (Date.now() - t0);
+        if (left > 0) setTimeout(fn, left);
+        else fn();
+      };
       try {
         const mixin = await ensureMixin();
         const r = await searchBili(getClient(), mixin, this.keyword, 1, this.stype);
         if (!r || !r.ok) {
-          this.emptyText = (r && (r.message || r.stage)) || '搜索失败';
+          hold(function () {
+            this.emptyText = (r && (r.message || r.stage)) || '搜索失败';
+            this.stopSearchBusy();
+          }.bind(this));
           return;
         }
-        this.searchList = (r.items || []).map(this.fmtItem);
-        this.emptyText = this.searchList.length ? '' : '没有结果';
-        this.searched = true;
-        this.pushHist(this.keyword);
-        this.pageIdx = 0;
-        logWarn('BD search ' + this.searchList.length + ' kw=' + this.keyword + ' type=' + this.stype);
+        hold(function () {
+          this.searchList = (r.items || []).map(this.fmtItem);
+          this.emptyText = this.searchList.length ? '' : '没有结果';
+          this.searched = true;
+          this.pushHist(this.keyword);
+          this.pageIdx = 0;
+          this.playStagger();
+          this.stopSearchBusy();
+          logWarn('BD search ' + this.searchList.length + ' kw=' + this.keyword + ' type=' + this.stype);
+        }.bind(this));
       } catch (e) {
-        this.emptyText = '搜索异常：' + ((e && e.message) || e);
+        hold(function () {
+          this.emptyText = '搜索异常：' + ((e && e.message) || e);
+          this.stopSearchBusy();
+        }.bind(this));
       }
     },
     openItem: function (it) {
@@ -1228,6 +1530,10 @@ export default {
         logWarn('BD src mode=' + this.srcMode + ' author=' + this.srcAuthor);
       }
       this.mode = 'detail';
+      if (this.cmtOpen) {
+        this.cmtOpen = false;
+        logWarn('BD cmt closed on video switch');
+      }
       this.animIn('detail');
       this.dlId = '';
       this.dl = null;
@@ -1235,6 +1541,14 @@ export default {
       this.dlJustDone = false;
       this.replies = [];
       this.related = [];
+      // 评论区必须跟着视频走：清掉上一个视频的评论/页码，并作废还在路上的请求
+      this.cmtAll = [];
+      this.cmtBvid = String(bvid || '');
+      this.cmtEmpty = '';
+      this.cmtPage = 1;
+      this.cmtMoreBusy = false;
+      this.cmtStg = 0;
+      this.cmtTok = (this.cmtTok || 0) + 1;
       this.detail = { bvid: bvid, title: '加载中…', cover: '', ownerName: '', ownerFace: '', ownerMid: '', desc: '', pages: [], subText: '', statText: '', replyText: '' };
       // 先用本地已下载记录占位：离线也能看到视频主页
       const loc = await this.findLocal(bvid);
@@ -1781,17 +2095,27 @@ export default {
       });
       this.dlId = t.id;
       this.busy = true;
-      this.dl = { phase: 'start', progress: 0.01, message: '开始…', target: target };
+      this.dlShown = 0;
+      this.setDl({ phase: 'start', progress: 0.01, message: '开始…', target: target, doneBytes: 0, totalBytes: 0, speed: 0 });
       const self = this;
       const done = await runTask(t, function (s) {
-        self.dl = { phase: s.phase, progress: s.progress, message: s.message, target: target };
+        self.setDl({
+          phase: s.phase,
+          progress: s.progress,
+          message: s.message,
+          target: target,
+          doneBytes: s.doneBytes || 0,
+          totalBytes: s.totalBytes || 0,
+          speed: s.speed || 0
+        });
       });
       this.busy = false;
       if (done && done.phase === 'done') {
         this.dlDone = true;
-        this.dl = { phase: 'done', progress: 1, target: target, message: done.message || '下载完成' };
+        this.setDl({ phase: 'done', progress: 1, target: target, message: done.message || '下载完成', doneBytes: t.doneBytes || 0, totalBytes: t.totalBytes || 0, speed: 0 });
         this.say(done.message || '下载完成');
       } else {
+        this.setDl({ phase: (done && done.phase) || 'error', progress: Number(t.progress) || 0, target: target, message: (done && done.message) || '下载失败', doneBytes: t.doneBytes || 0, totalBytes: t.totalBytes || 0, speed: 0 });
         this.say((done && done.message) || '下载失败');
       }
     },
@@ -1811,7 +2135,8 @@ export default {
       this.dlAllTotal = pages.length;
       this.dlDone = false;
       this.dlJustDone = false;
-      this.dl = { phase: 'start', progress: 0.01, message: '开始批量下载 0/' + pages.length, target: target };
+      this.dlShown = 0;
+      this.setDl({ phase: 'start', progress: 0.01, message: '开始批量下载 0/' + pages.length, target: target, doneBytes: 0, totalBytes: 0, speed: 0 });
       const self = this;
       let okCount = 0;
       for (let i = 0; i < pages.length; i++) {
@@ -1835,12 +2160,15 @@ export default {
         logWarn('BD all ' + (i + 1) + '/' + pages.length + ' cid=' + p.cid);
         const done = await runTask(t, function (s) {
           const base = i / pages.length;
-          self.dl = {
+          self.setDl({
             phase: s.phase,
             progress: base + (Number(s.progress) || 0) / pages.length,
             message: (i + 1) + '/' + pages.length + ' ' + (s.message || ''),
-            target: target
-          };
+            target: target,
+            doneBytes: s.doneBytes || 0,
+            totalBytes: s.totalBytes || 0,
+            speed: s.speed || 0
+          });
         });
         if (done && done.phase === 'done') okCount += 1;
       }
@@ -1848,7 +2176,7 @@ export default {
       this.dlAll = false;
       this.dlDone = okCount > 0;
       this.dlJustDone = target === 'loli' && okCount > 0;
-      this.dl = { phase: 'done', progress: 1, message: '已完成 ' + okCount + '/' + pages.length, target: target };
+      this.setDl({ phase: 'done', progress: 1, message: '已完成 ' + okCount + '/' + pages.length, target: target, doneBytes: 0, totalBytes: 0, speed: 0 });
       this.say('批量完成 ' + okCount + '/' + pages.length);
       logWarn('BD all done ' + okCount + '/' + pages.length + ' target=' + target);
     },
@@ -1856,7 +2184,15 @@ export default {
       if (!this.dlId) return;
       const t = getTask(this.dlId);
       if (t) {
-        this.dl = { phase: t.phase, progress: t.progress, message: t.message, target: t.target };
+        this.setDl({
+          phase: t.phase,
+          progress: t.progress,
+          message: t.message,
+          target: t.target,
+          doneBytes: t.doneBytes || 0,
+          totalBytes: t.totalBytes || 0,
+          speed: t.speed || 0
+        });
         if (t.phase === 'done') {
           if (!this.dlDone) {
             this.dlDone = true;
@@ -2486,6 +2822,26 @@ export default {
   margin-top: 0.9vh;
 }
 
+.dprogMeta {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 32vw;
+  margin-top: 0.6vh;
+}
+
+.dprogNum {
+  font-size: 1.55vw;
+  color: #C9CFD8;
+  margin-left: 0.7vw;
+}
+
+.dprogSpeed {
+  font-size: 1.6vw;
+  color: #FB7299;
+  margin-top: 0.4vh;
+}
+
 .dright {
   width: 58vw;
   height: 100%;
@@ -3014,6 +3370,39 @@ export default {
 .cmtPic{border-radius:1vw;margin-right:1vw;margin-bottom:0.8vh;}
 .cmtMore{height:8vh;align-items:center;justify-content:center;margin-top:1vh;}
 .cmtMoreTxt{font-size:1.7vw;color:#FB7299;}
+
+.srchBadge {
+  flex-direction: row;
+  align-items: center;
+  height: 6vh;
+  padding-left: 1.4vw;
+  padding-right: 1.4vw;
+  margin-left: 1.2vw;
+  margin-right: 1.2vw;
+  margin-bottom: 0.6vh;
+  background-color: #1A1D23;
+  border-radius: 1.2vw;
+}
+
+.srchBadgeTxt {
+  font-size: 1.6vw;
+  color: #FB7299;
+  margin-left: 1vw;
+}
+
+.srchBadgeBar {
+  width: 14vw;
+  height: 0.9vh;
+  background-color: #2A2F38;
+  border-radius: 0.5vh;
+  margin-left: 1vw;
+}
+
+.srchBadgeFill {
+  height: 0.9vh;
+  background-color: #FB7299;
+  border-radius: 0.5vh;
+}
 .zoomWrap{background-color:#000;align-items:center;justify-content:center;}
 .zoomImg{width:100%;height:88%;}
 .zoomHint{position:absolute;bottom:1.2vh;font-size:1.4vw;color:#7A8088;}

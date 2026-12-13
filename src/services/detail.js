@@ -90,6 +90,7 @@ export async function fetchReplies(aid, pn, ps) {
       return normalizeImageUrl(p.img_src || p.url || '');
     }).filter(function (u) { return !!u; });
     return {
+      id: Number(x.rpid) || 0,
       name: String(m.uname || ''),
       face: normalizeImageUrl(m.avatar || ''),
       text: String(content.message || '').replace(/\n+/g, ' '),

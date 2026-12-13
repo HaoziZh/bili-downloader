@@ -47,7 +47,24 @@ export class InputSession {
 
   _ensureManager() {
     if (!this.manager) {
-      this.manager = new globalModule.Global();
+      this.manager = null;
+    const m = globalModule || {};
+    const cands = [];
+    if (m && typeof m.Global === 'function') cands.push(m.Global);
+    if (m && m.default) {
+      if (typeof m.default === 'function') cands.push(m.default);
+      if (m.default && typeof m.default.Global === 'function') cands.push(m.default.Global);
+    }
+    if (typeof m === 'function') cands.push(m);
+    for (let ci = 0; ci < cands.length && !this.manager; ci++) {
+      try {
+        const inst = new cands[ci]();
+        if (inst) this.manager = inst;
+      } catch (e) {
+        // 继续试下一个
+      }
+    }
+    if (!this.manager) throw new Error('global 模块不可用');
       inLog('Global 就绪');
     }
     return this.manager;

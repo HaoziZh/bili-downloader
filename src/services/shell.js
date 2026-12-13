@@ -9,12 +9,32 @@ import globalModule from 'global';
 
 let gInst = null;
 
+// 不同固件的 'global' 导出形态不一样：有的是 { Global }，有的只有 default，有的直接是构造函数
+function globalCtor() {
+  const m = globalModule || {};
+  const cands = [];
+  if (m && typeof m.Global === 'function') cands.push(m.Global);
+  if (m && m.default) {
+    if (typeof m.default === 'function') cands.push(m.default);
+    if (m.default && typeof m.default.Global === 'function') cands.push(m.default.Global);
+  }
+  if (typeof m === 'function') cands.push(m);
+  return cands;
+}
+
 function g() {
   if (!gInst) {
-    try {
-      gInst = new globalModule.Global();
-    } catch (e) {
-      gInst = null;
+    const cs = globalCtor();
+    for (let i = 0; i < cs.length; i++) {
+      try {
+        const inst = new cs[i]();
+        if (inst && typeof inst.execShell === 'function') {
+          gInst = inst;
+          break;
+        }
+      } catch (e) {
+        // 换下一个候选
+      }
     }
   }
   return gInst;

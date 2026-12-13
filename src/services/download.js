@@ -97,14 +97,15 @@ async function rcOf(rcPath) {
   return isFinite(n) ? n : null;
 }
 
-// 单路等待：返回 { ok, bytes, ms, err }
-async function waitOne(outPath, rcPath, maxMs) {
+// 单路等待：返回 { ok, bytes, ms, err }；onTick(bytes) 每轮回报已下载字节数（进度条用）
+async function waitOne(outPath, rcPath, maxMs, onTick) {
   const t0 = now();
   while (now() - t0 < (maxMs || 25 * 60 * 1000)) {
     await sleep(600);
     const rc = await rcOf(rcPath);
+    const sz = await statSize(outPath);
+    if (onTick) onTick(sz > 0 ? sz : 0);
     if (rc !== null) {
-      const sz = await statSize(outPath);
       if (rc === 0 && sz > 0) return { ok: true, bytes: sz, ms: now() - t0 };
       return { ok: false, bytes: sz > 0 ? sz : 0, ms: now() - t0, err: 'curl rc=' + rc + ' size=' + (sz > 0 ? sz : 0) };
     }
@@ -141,7 +142,7 @@ async function fetchStream(urls, outPath, tag, minBytes, onTick) {
     const logPath = '/tmp/_log_' + tag + '.txt';
     logLine('CURL', tag + ' try#' + (i + 1) + ' host=' + shortHost(cands[i]));
     startCurl(cands[i], outPath, logPath, rcPath, '');
-    const w = await waitOne(outPath, rcPath, 0);
+    const w = await waitOne(outPath, rcPath, 0, onTick);
     if (!w.ok) {
       lastErr = w.err;
       logLine('CURL', tag + ' fail ' + w.err + ' host=' + shortHost(cands[i]));
@@ -267,23 +268,61 @@ export async function runTask(t, onUpdate) {
     const totalA = await contentLength(pr.audioUrl);
     logLine('DL', 'size v=' + totalV + ' a=' + totalA);
 
+    // 进度：doneBytes/totalBytes/speed 交给界面显示（total 未知时退化成"已下载 x"）
+    const totalBytes = Math.max(0, totalV) + Math.max(0, totalA);
+    let baseDone = 0;
+    let doneBytes = 0;
+    let speed = 0;
+    let lastT = now();
+    let lastB = 0;
+    const tick = function (bytes) {
+      const b = Number(bytes) || 0;
+      doneBytes = baseDone + b;
+      const t1 = now();
+      const dt = (t1 - lastT) / 1000;
+      if (dt >= 0.5) {
+        const sp = (doneBytes - lastB) / dt;
+        if (isFinite(sp) && sp >= 0) speed = speed > 0 ? speed * 0.5 + sp * 0.5 : sp;
+        lastT = t1;
+        lastB = doneBytes;
+      }
+      const frac = totalBytes > 0
+        ? Math.min(1, doneBytes / totalBytes)
+        : Math.min(0.4, doneBytes / (24 * 1024 * 1024));
+      set(t, {
+        doneBytes: doneBytes,
+        totalBytes: totalBytes,
+        speed: Math.round(speed),
+        progress: 0.08 + 0.72 * frac
+      });
+      if (onUpdate) onUpdate(t);
+    };
+
     set(t, { phase: 'download', message: '下载中…', progress: 0.08 });
+    set(t, { doneBytes: 0, totalBytes: totalBytes, speed: 0 });
     if (onUpdate) onUpdate(t);
-    const vres = await fetchStream(pr.videoUrls, vPath, 'v', 64 * 1024);
+    const vres = await fetchStream(pr.videoUrls, vPath, 'v', 64 * 1024, tick);
     if (!vres.ok) {
       set(t, { phase: 'error', message: '视频下载失败：' + vres.err });
       summary('DL', { result: 'fail', why: 'video ' + vres.err });
       return t;
     }
+    baseDone = vres.size;
+    lastB = baseDone;
+    lastT = now();
+    doneBytes = baseDone;
+    set(t, { doneBytes: baseDone });
     set(t, { progress: 0.55, message: '视频已下 ' + fmtBytes(vres.size) + '，下载音频…' });
     if (onUpdate) onUpdate(t);
-    const ares = await fetchStream(pr.audioUrls, aPath, 'a', 8 * 1024);
+    const ares = await fetchStream(pr.audioUrls, aPath, 'a', 8 * 1024, tick);
     if (!ares.ok) {
       set(t, { phase: 'error', message: '音频下载失败：' + ares.err });
       summary('DL', { result: 'fail', why: 'audio ' + ares.err });
       return t;
     }
-    set(t, { progress: 0.8, message: '下载完成，正在合并…' });
+    baseDone = vres.size + ares.size;
+    doneBytes = baseDone;
+    set(t, { progress: 0.8, message: '下载完成，正在合并…', doneBytes: doneBytes, speed: 0 });
     if (onUpdate) onUpdate(t);
     logLine('DL', 'downloaded v=' + vres.size + ' a=' + ares.size + ' ms=' + (now() - t0));
 
@@ -294,17 +333,33 @@ export async function runTask(t, onUpdate) {
     const coverFile = dir + '/' + name + '.jpg';
     const ffLog = work + '/ff.log';
     const ffRc = work + '/ff.rc';
-    sh(
-      '/bin/ffmpeg -y -hide_banner -loglevel error -i ' + q(vPath) + ' -i ' + q(aPath) +
-      ' -map 0:v:0 -map 1:a:0 -c copy -movflags +faststart ' + q(mp4) +
-      ' > ' + q(ffLog) + ' 2>&1; echo $? > ' + q(ffRc)
-    );
-    const frc = await rcOf(ffRc);
-    const msize = await statSize(mp4);
+    // 合并：从最优参数开始逐级降级（ffmpeg 4.1.x / 特殊封装的老固件上 +faststart 或 copy 会直接失败）
+    const MERGE_ARGS = [
+      '-map 0:v:0 -map 1:a:0 -c copy -movflags +faststart',
+      '-map 0:v:0 -map 1:a:0 -c copy',
+      '-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc',
+      '-map 0 -c copy -bsf:a aac_adtstoasc'
+    ];
+    let frc = 1;
+    let msize = 0;
+    let tail = '';
+    for (let mi = 0; mi < MERGE_ARGS.length; mi++) {
+      sh(
+        '/bin/ffmpeg -y -hide_banner -loglevel error -i ' + q(vPath) + ' -i ' + q(aPath) + ' ' +
+        MERGE_ARGS[mi] + ' ' + q(mp4) +
+        ' > ' + q(ffLog) + ' 2>&1; echo $? > ' + q(ffRc)
+      );
+      frc = await rcOf(ffRc);
+      msize = await statSize(mp4);
+      if (frc === 0 && msize > 0) {
+        logLine('FF', 'merge ok level=' + mi);
+        break;
+      }
+      const lg = await readText(ffLog);
+      tail = String(lg || '').replace(/\s+/g, ' ').slice(0, 120);
+      logLine('FF', 'merge level=' + mi + ' fail rc=' + frc + ' size=' + msize + ' log=' + tail);
+    }
     if (frc !== 0 || !(msize > 0)) {
-      const log = await readText(ffLog);
-      const tail = String(log || '').replace(/\s+/g, ' ').slice(0, 120);
-      logLine('FF', 'merge fail rc=' + frc + ' size=' + msize + ' log=' + tail);
       set(t, { phase: 'error', message: '合并失败：' + (tail || 'ffmpeg rc=' + frc) });
       summary('DL', { result: 'fail', why: 'merge' });
       return t;
