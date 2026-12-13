@@ -11,6 +11,7 @@
 //
 // 日志卫生：只记录文本长度，不记录输入内容。
 import globalModule from 'global';
+import { writeTextAtomic } from './shell.js';
 
 function inLog(msg) {
   try {
@@ -18,6 +19,11 @@ function inLog(msg) {
   } catch (e) {
     /* 忽略 */
   }
+  // P5：console 不进日志文件，输入法链路的问题只能靠落盘查
+  try {
+    const t = Date.now();
+    writeTextAtomic('/tmp/bd_input.log', '[' + t + '] ' + msg);
+  } catch (e) {}
 }
 
 function isIdLike(s) {
@@ -46,11 +52,38 @@ export class InputSession {
   }
 
   _ensureManager() {
-    if (!this.manager) {
-      this.manager = new globalModule.Global();
-      inLog('Global 就绪');
+    if (this.manager) return this.manager;
+    // 机型差异：X6/X7 的 global 模块导出的是具名类 `Global`，
+    // P5 上 import('global') 只有 `default`（真机探针实测 exports=[default]）。
+    // 两种形态都兜住，避免 "undefined is not a constructor"。
+    const cands = [];
+    try {
+      if (globalModule && typeof globalModule.Global === 'function') cands.push(globalModule.Global);
+    } catch (e) {}
+    try {
+      if (globalModule && typeof globalModule.default === 'function') cands.push(globalModule.default);
+    } catch (e) {}
+    for (let i = 0; i < cands.length; i++) {
+      try {
+        const inst = new cands[i]();
+        if (inst && typeof inst.startTextEdit === 'function') {
+          this.manager = inst;
+          inLog('Global 就绪(ctor#' + i + ')');
+          return this.manager;
+        }
+      } catch (e) {}
     }
-    return this.manager;
+    // 有的固件把实例直接挂在 default 上
+    try {
+      const d = globalModule && globalModule.default;
+      if (d && typeof d.startTextEdit === 'function') {
+        this.manager = d;
+        inLog('Global 就绪(instance)');
+        return this.manager;
+      }
+    } catch (e) {}
+    inLog('Global 不可用');
+    return null;
   }
 
   _resolvePending(result) {

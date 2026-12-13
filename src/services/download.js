@@ -294,12 +294,29 @@ export async function runTask(t, onUpdate) {
     const coverFile = dir + '/' + name + '.jpg';
     const ffLog = work + '/ff.log';
     const ffRc = work + '/ff.rc';
-    sh(
-      '/bin/ffmpeg -y -hide_banner -loglevel error -i ' + q(vPath) + ' -i ' + q(aPath) +
-      ' -map 0:v:0 -map 1:a:0 -c copy -movflags +faststart ' + q(mp4) +
-      ' > ' + q(ffLog) + ' 2>&1; echo $? > ' + q(ffRc)
-    );
-    const frc = await rcOf(ffRc);
+    // P5（RK3566）的 ffmpeg 是 4.1.3，上游真机是 4.4.1：`-movflags +faststart`
+    // 在这条固件上偶尔直接失败，逐级降级尝试，任一档成功即停。
+    const ffAttempts = [
+      '-map 0:v:0 -map 1:a:0 -c copy -movflags +faststart',
+      '-map 0:v:0 -map 1:a:0 -c copy',
+      '-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc',
+      '-map 0:0 -map 1:0 -c copy'
+    ];
+    let frc = 1;
+    for (let ai = 0; ai < ffAttempts.length; ai++) {
+      rmrf(ffRc);
+      sh(
+        '/bin/ffmpeg -y -hide_banner -loglevel error -i ' + q(vPath) + ' -i ' + q(aPath) +
+        ' ' + ffAttempts[ai] + ' ' + q(mp4) +
+        ' > ' + q(ffLog) + ' 2>&1; echo $? > ' + q(ffRc)
+      );
+      frc = await rcOf(ffRc);
+      const sz = await statSize(mp4);
+      if (frc === 0 && sz > 0) {
+        logLine('FF', 'merge ok attempt=' + ai + ' size=' + sz);
+        break;
+      }
+    }
     const msize = await statSize(mp4);
     if (frc !== 0 || !(msize > 0)) {
       const log = await readText(ffLog);
