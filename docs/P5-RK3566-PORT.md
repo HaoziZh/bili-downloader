@@ -2,7 +2,7 @@
 
 > 目标机实测：`YoudaoDictionaryPen-778`，`rockchip,rk3566-almond-v2`，
 > Linux 4.19.161 aarch64，面板逻辑画布 **960×266**（DSI 原生 480×960，weston 转 90°）。
-> 本分支基于上游 **v1.0.8**，版本号 `1.0.8.1`（前三位跟上游对齐，第四位是我们自己的补丁号）。
+> 本分支基于上游 **v1.1.0**，版本号 `1.1.0.1`（前三位跟上游对齐，第四位是我们自己的补丁号）。
 > 上游 bili-downloader 只声明「1 台实机验证」，那台是 X6/X7 Pro 系（RK3562）。
 > 本文是搬到 P5 上的全部差异与踩坑，结论均为真机实测，不是推断。
 
@@ -106,9 +106,9 @@ global   OK  exports=[Global,default] ← X6/X7（上游就是这么写的）
 ### 5. 偶发 `Invalid data found when processing input`：curl 没跟 302
 
 **上游 v1.0.8 已自行修复同一个 bug**（提交说明写明用户 m07895 报的 `BV1yqWg6cE3S`，
-修法是 `curl -L --max-redirs 5` + 魔数校验 + 换 backupUrl 重试）。本分支基于 v1.0.8，
-这部分直接用上游实现，只保留 P5 需要的 ffmpeg 降级链。下面记录的是我们自己复现出来的
-证据，供以后排查同类问题参考：
+修法是 `curl -L --max-redirs 5` + 魔数校验 + 换 backupUrl 重试）。本分支基于 v1.1.0，
+这部分直接用上游实现（v1.1.0 连 ffmpeg 逐级降级的思路也一并做了，我们不再自带）。
+下面记录的是我们自己复现出来的证据，供以后排查同类问题参考：
 
 B 站 CDN 会把一部分流地址 **302 到另一个域**（实测
 `upos-sz-mirrorhwo1.bilivideo.com` → `zz13.yirujs.com`）。不带 `-L` 时 curl 的退出码是
