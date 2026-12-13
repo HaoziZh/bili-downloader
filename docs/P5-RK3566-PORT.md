@@ -102,6 +102,31 @@ global   OK  exports=[Global,default] ← X6/X7（上游就是这么写的）
 
 失败时**不清理临时文件**，并把大小 + 头 32 字节 hexdump 落盘，方便定位到底下到了什么。
 
+### 5. 偶发 `Invalid data found when processing input`：curl 没跟 302
+
+上游的下载命令没有 `-L`。B 站 CDN 现在会把一部分流地址 **302 到另一个域**（实测
+`upos-sz-mirrorhwo1.bilivideo.com` → `zz13.yirujs.com`）。不带 `-L` 时 curl 的退出码是
+**0**，但 `-o` 里落下的是那个 302 的 HTML 跳转页：
+
+```
+$ curl -s -o body.bin -w '%{http_code} %{size_download}\n' <m4s url>
+302 142
+$ head -c 40 body.bin
+<html>\r\n<head><title>302 Found</title>...
+```
+
+于是「下载成功（rc=0）」→ ffmpeg 解析 142 字节的 HTML → 报 `Invalid data found`。
+哪台节点跳转、什么时候跳，是随机的，所以表现为**偶发**。
+
+现在下载命令带上 `-L --location-trusted`，并在合并前做了三道校验：
+
+1. 文件非空且 ≥2KB；
+2. 与 `content-length` 比对（差 >1KB 判脏）；
+3. 读头 64 字节，必须含 `ftyp/styp/moov/moof/mdat/sidx` 之一 —— 读不出文件头时（固件没 `od`）**放行**，不误杀。
+
+校验不过就换同一流的 `backupUrl` 候选节点重来（最多 3 轮）；仍然不行才降级到
+`fnval=1` 的单文件 mp4（无合并，画质降一档）保底。
+
 ## 五、验收（P5 真机）
 
 | 项 | 结果 |

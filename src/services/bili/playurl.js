@@ -184,6 +184,27 @@ function pickStreamUrl(entry) {
   return ranked.length ? ranked[0].u : '';
 }
 
+// 同一条流的**全部**候选（baseUrl + backupUrl），按快域打分升序。
+// 下载端拿到脏流时可以换下一个节点重试，而不是死在同一台上。
+function rankStreamUrls(entry) {
+  const cands = [entry.baseUrl || entry.base_url || ''];
+  const bu = entry.backupUrl || entry.backup_url || [];
+  if (Array.isArray(bu)) bu.forEach((u) => cands.push(u));
+  const valid = cands.filter((u) => u && /^https:\/\//.test(u));
+  const ranked = valid
+    .map((u) => ({ u: u, s: scoreStreamUrl(u) }))
+    .sort((a, b) => a.s - b.s);
+  const out = [];
+  for (let i = 0; i < ranked.length; i++) {
+    if (ranked[i].s >= 0 && out.indexOf(ranked[i].u) < 0) out.push(ranked[i].u);
+  }
+  // 白名单外的兜底候选排在最后（能用就用，不能用也不影响首选）
+  for (let i = 0; i < ranked.length; i++) {
+    if (out.indexOf(ranked[i].u) < 0) out.push(ranked[i].u);
+  }
+  return out;
+}
+
 // DASH(fnval=16) 响应 → {ok, videoUrl, audioUrl, qn, durationMs, bandwidth, codecs, audioBandwidth}
 //   | {ok:false, stage, message, hasDurl?}
 // 选流规则（实测 fixture：同 id 有 avc1 与 hvc1 双条目）：
@@ -244,6 +265,8 @@ export function parseDashResponse(res, wantQn, requireAvc) {
     ok: true,
     videoUrl: videoUrl,
     audioUrl: audioUrl,
+    videoUrls: rankStreamUrls(pick),
+    audioUrls: auds.length ? rankStreamUrls(auds[0]) : [],
     qn: Number(pick.id) || qn,
     width: Number(pick.width) || 0,
     height: Number(pick.height) || 0,
