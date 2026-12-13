@@ -42,3 +42,10 @@ __pycache__/
 # 本应用构建产物与本地冒烟脚本
 8001795325325326.*.amr
 _*.cjs
+
+# P5（RK3566）交叉编译产物 / 设备 .so / 供应商树（含闭源 SDK，不入库）
+libs/*.so
+native/vendor/
+native/iot-miniapp-sdk/
+native/stubs-aarch64*/
+*.amr
