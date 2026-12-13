@@ -217,7 +217,7 @@
 <div class="scard" :style="cardStyle(3)">
 <text class="scardT">账号</text>
 <div class="srow"><text class="slabel">状态</text><text class="sval">{{ loggedIn ? (me.name || '已登录') : '未登录（仅可浏览 480P）' }}</text></div>
-<div class="srow"><div v-if="!loggedIn" class="sbtn3" @click="openQr"><text class="sbtn3Txt">扫码登录</text></div><div v-if="loggedIn" class="sbtn3" @click="doLogout"><text class="sbtn3Txt">退出登录</text></div><div class="sbtn3" @click="reloadLogin"><text class="sbtn3Txt">刷新状态</text></div><div class="grow"></div><text class="sval2">v1.1.0</text></div>
+<div class="srow"><div v-if="!loggedIn" class="sbtn3" @click="openQr"><text class="sbtn3Txt">扫码登录</text></div><div v-if="loggedIn" class="sbtn3" @click="doLogout"><text class="sbtn3Txt">退出登录</text></div><div class="sbtn3" @click="reloadLogin"><text class="sbtn3Txt">刷新状态</text></div><div class="grow"></div><text class="sval2">v1.1.1</text></div>
 </div>
 <div class="scard" :style="cardStyle(4)">
 <text class="scardT">诊断</text>
@@ -694,8 +694,6 @@ export default {
 
     this.checkSplash();
 
-
-
   },
   onShow: function () {
     if (!this.dlId) return;
@@ -1009,14 +1007,22 @@ export default {
     cardStyle: function (i) {
       const st = Number(this.stg);
       const s = isFinite(st) ? st : 1;
-      const k = Math.max(0, Math.min(1, (s - (i || 0) * 0.16) / 0.7));
+      // 每张卡片错开入场，但必须在 stg=1 时全部到达不透明
+      // （旧写法 (s - i*0.16)/0.7 会让第 7 张往后永远停在 12% 不透明度 → 越往右越暗）
+      const idx = Math.max(0, Number(i) || 0);
+      const start = Math.min(0.55, idx * 0.05);
+      const dur = Math.max(0.12, 1 - start);
+      const k = Math.max(0, Math.min(1, (s - start) / dur));
       const e = easeOutCubic(k);
       return { opacity: 0.12 + 0.88 * e, transform: 'translateY(' + Math.round(16 * (1 - e)) + 'px)' };
     },
     cmtStyle: function (i) {
       const st = Number(this.cmtStg);
       const s = isFinite(st) ? st : 1;
-      const k = Math.max(0, Math.min(1, (s - (i || 0) * 0.1) / 0.75));
+      const idx = Math.max(0, Number(i) || 0);
+      const start = Math.min(0.5, idx * 0.04);
+      const dur = Math.max(0.12, 1 - start);
+      const k = Math.max(0, Math.min(1, (s - start) / dur));
       const e = easeOutCubic(k);
       return { opacity: 0.15 + 0.85 * e, transform: 'translateY(' + Math.round(10 * (1 - e)) + 'px)' };
     },
